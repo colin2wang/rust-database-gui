@@ -1,0 +1,8 @@
+# Rust
+target/
+
+# IDE 本地配置
+.idea/
+
+# AtomCode 本地状态
+.atomcode/
