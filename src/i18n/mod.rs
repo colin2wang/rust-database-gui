@@ -281,4 +281,12 @@ pub struct Strings {
     pub yaml_valid: &'static str,
     pub yaml_invalid: &'static str,
     pub wrap_lines: &'static str,
+    // 关闭进度对话框
+    pub closing_title: &'static str,
+    pub closing_hint: &'static str,
+    pub closing_progress: &'static str,
+    pub closing_stopping: &'static str,
+    pub closing_stopped: &'static str,
+    pub closing_failed: &'static str,
+    pub closing_done: &'static str,
 }

@@ -100,4 +100,12 @@ pub const S: Strings = Strings {
     yaml_valid: "Valid",
     yaml_invalid: "Invalid",
     wrap_lines: "Wrap",
+    // Closing progress dialog
+    closing_title: "Closing databases",
+    closing_hint: "Please wait. The app will exit once all databases are stopped.",
+    closing_progress: "Stopped",
+    closing_stopping: "Stopping…",
+    closing_stopped: "Stopped",
+    closing_failed: "Failed (force-stopped)",
+    closing_done: "All stopped. Exiting…",
 };

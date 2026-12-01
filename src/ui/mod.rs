@@ -12,6 +12,8 @@ use std::path::Path;
 use eframe::egui;
 
 use crate::app::DbConsoleApp;
+use crate::i18n;
+use crate::model::RunState;
 use crate::state::AppMode;
 use crate::theme;
 
@@ -57,6 +59,56 @@ impl DbConsoleApp {
             self.ui_add_modal(ctx);
         }
         self.ui_toast(ctx);
+        self.ui_shutdown(ctx);
+    }
+
+    /// 关闭进度对话框：逐实例显示关闭状态，全部完成后由 handle_shutdown 请求关闭窗口。
+    fn ui_shutdown(&self, ctx: &egui::Context) {
+        let Some(state) = self.shutdown.clone() else {
+            return;
+        };
+        let t = i18n::t();
+        let closed = state
+            .instances
+            .iter()
+            .filter(|(id, _)| {
+                self.views
+                    .get(id)
+                    .map_or(true, |v| matches!(v.state, RunState::Stopped))
+            })
+            .count();
+        let total = state.instances.len();
+
+        egui::Modal::new(egui::Id::new("shutdown-progress"))
+            .show(ctx, |ui| {
+                ui.set_min_width(340.0);
+                ui.heading(t.closing_title);
+                ui.add_space(theme::SM);
+                ui.label(t.closing_hint);
+                ui.add_space(theme::SM);
+                ui.label(format!("{}: {}/{}", t.closing_progress, closed, total));
+                ui.add_space(theme::SM);
+                for (id, name) in &state.instances {
+                    let status = match self.views.get(id) {
+                        None => t.closing_stopped,
+                        Some(v) => match &v.state {
+                            RunState::Stopped => t.closing_stopped,
+                            RunState::Error(_) => t.closing_failed,
+                            _ => t.closing_stopping,
+                        },
+                    };
+                    ui.horizontal(|ui| {
+                        ui.label(name);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(status);
+                        });
+                    });
+                }
+                ui.add_space(theme::SM);
+                if state.done {
+                    ui.label(t.closing_done);
+                }
+            });
     }
 }
 

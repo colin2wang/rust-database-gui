@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use eframe::egui;
 
 use super::{open_dir, widgets};
@@ -49,6 +51,7 @@ impl DbConsoleApp {
 
         let mut action: Option<ConfigAction> = None;
         let mut open_root = false;
+        let mut open_data: Option<PathBuf> = None;
         let mut copy_yaml = false;
         let mut show_pw = self.show_password;
         let mut wrap = self.yaml_wrap;
@@ -86,6 +89,7 @@ impl DbConsoleApp {
                     port_used,
                     &mut show_pw,
                     &mut open_root,
+                    &mut open_data,
                 );
                 super::yaml_preview::show(
                     &mut cols[1],
@@ -105,6 +109,9 @@ impl DbConsoleApp {
 
         if open_root {
             open_dir(&root_to_open);
+        }
+        if let Some(path) = open_data {
+            open_dir(&path);
         }
         if copy_yaml {
             ui.ctx().copy_text(yaml);
@@ -129,6 +136,7 @@ fn config_form(
     port_used: bool,
     show_pw: &mut bool,
     open_root: &mut bool,
+    open_data: &mut Option<PathBuf>,
 ) {
     let t = i18n::t();
 
@@ -183,66 +191,83 @@ fn config_form(
     });
 
     card(ui, t.group_paths, |ui| {
-        egui::Grid::new(format!("config-paths-{id}"))
-            .num_columns(2)
-            .spacing([theme::MD, theme::SM])
-            .show(ui, |ui| {
-                widgets::field_label(ui, t.f_root);
-                let root_text = draft.editing.root.to_string_lossy().to_string();
-                widgets::path_row(ui, &root_text, |ui| {
-                    if widgets::icon_button(ui, t.pick_root_dir, t.pick_root_dir).clicked() {
-                        let mut dlg = rfd::FileDialog::new();
-                        if draft.editing.root.is_dir() {
-                            dlg = dlg.set_directory(&draft.editing.root);
-                        }
-                        if let Some(dir) = dlg.pick_folder() {
-                            draft.editing.root = dir;
-                            draft.touch();
-                        }
-                    }
-                    if widgets::icon_button(ui, t.copy, t.copy_path).clicked() {
-                        ui.ctx().copy_text(root_text.clone());
-                    }
-                    if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
-                        *open_root = true;
-                    }
-                });
-                ui.end_row();
+        // 两行标签取最大宽度，保证右对齐到同一条线。
+        let label_w = [t.f_root, t.data_dir]
+            .iter()
+            .map(|s| widgets::label_width(ui, s))
+            .fold(0.0_f32, f32::max);
 
-                widgets::field_label(ui, t.data_dir);
-                let shown = if draft.data_dir_input.is_empty() {
-                    t.default_data.to_string()
+        let root_text = draft.editing.root.to_string_lossy().to_string();
+        widgets::path_field(ui, t.f_root, label_w, &root_text, |ui| {
+            if widgets::icon_button(ui, t.pick_root_dir, t.pick_root_dir).clicked() {
+                let mut dlg = rfd::FileDialog::new();
+                if draft.editing.root.is_dir() {
+                    dlg = dlg.set_directory(&draft.editing.root);
+                }
+                if let Some(dir) = dlg.pick_folder() {
+                    draft.editing.root = dir;
+                    draft.touch();
+                }
+            }
+            if widgets::icon_button(ui, t.copy, t.copy_path).clicked() {
+                ui.ctx().copy_text(root_text.clone());
+            }
+            if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
+                *open_root = true;
+            }
+        });
+
+        ui.add_space(theme::SM);
+
+        // PGDATA 存在时数据目录由环境变量决定：只读展示，不提供选择与重置。
+        let pgdata = if draft.editing.kind == DbKind::Postgres {
+            crate::driver::postgres::pgdata_env()
+        } else {
+            None
+        };
+        let shown = if let Some(p) = pgdata.as_ref() {
+            p.to_string_lossy().to_string()
+        } else if draft.data_dir_input.is_empty() {
+            t.default_data.to_string()
+        } else {
+            draft.data_dir_input.clone()
+        };
+        widgets::path_field(ui, t.data_dir, label_w, &shown, |ui| {
+            if let Some(p) = pgdata.as_ref() {
+                if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
+                    *open_data = Some(if p.is_absolute() {
+                        p.clone()
+                    } else {
+                        draft.editing.root.join(p)
+                    });
+                }
+                return;
+            }
+            if widgets::icon_button(ui, t.pick_data_dir, t.pick_data_dir).clicked() {
+                let start = if draft.data_dir_input.is_empty() {
+                    draft.editing.root.clone()
                 } else {
-                    draft.data_dir_input.clone()
+                    std::path::PathBuf::from(&draft.data_dir_input)
                 };
-                widgets::path_row(ui, &shown, |ui| {
-                    if widgets::icon_button(ui, t.pick_data_dir, t.pick_data_dir).clicked() {
-                        let start = if draft.data_dir_input.is_empty() {
-                            draft.editing.root.clone()
-                        } else {
-                            std::path::PathBuf::from(&draft.data_dir_input)
-                        };
-                        let mut dlg = rfd::FileDialog::new();
-                        if start.is_dir() {
-                            dlg = dlg.set_directory(start);
-                        }
-                        if let Some(dir) = dlg.pick_folder() {
-                            draft.editing.data_dir = dir.clone();
-                            draft.data_dir_input = dir.to_string_lossy().to_string();
-                            draft.touch();
-                        }
-                    }
-                    if widgets::icon_button(ui, t.reset_default, t.reset_hint).clicked() {
-                        draft.editing.data_dir = std::path::PathBuf::new();
-                        draft.data_dir_input.clear();
-                        draft.touch();
-                    }
-                    if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
-                        *open_root = true;
-                    }
-                });
-                ui.end_row();
-            });
+                let mut dlg = rfd::FileDialog::new();
+                if start.is_dir() {
+                    dlg = dlg.set_directory(start);
+                }
+                if let Some(dir) = dlg.pick_folder() {
+                    draft.editing.data_dir = dir.clone();
+                    draft.data_dir_input = dir.to_string_lossy().to_string();
+                    draft.touch();
+                }
+            }
+            if widgets::icon_button(ui, t.reset_default, t.reset_hint).clicked() {
+                draft.editing.data_dir = std::path::PathBuf::new();
+                draft.data_dir_input.clear();
+                draft.touch();
+            }
+            if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
+                *open_data = Some(crate::driver::effective_data_dir(&draft.editing));
+            }
+        });
     });
 
     card(ui, t.group_connection, |ui| {

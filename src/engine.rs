@@ -3,6 +3,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc as std_mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,11 +17,14 @@ use crate::model::{Command, Event, Instance, LogLevel, LogLine, RunState, Stream
 pub struct EngineHandle {
     pub cmd_tx: UnboundedSender<Command>,
     pub evt_rx: UnboundedReceiver<Event>,
+    /// 引擎完成 ShutdownAll 后的确认信号，UI 退出前等待它以确保数据库已关闭。
+    pub shutdown_done_rx: std_mpsc::Receiver<()>,
 }
 
 pub fn spawn_engine(instances: Vec<Instance>) -> EngineHandle {
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel::<Command>();
     let (evt_tx, evt_rx) = mpsc::unbounded_channel::<Event>();
+    let (done_tx, done_rx) = std_mpsc::sync_channel(1);
     std::thread::Builder::new()
         .name("db-engine".into())
         .spawn(move || {
@@ -28,10 +32,14 @@ pub fn spawn_engine(instances: Vec<Instance>) -> EngineHandle {
                 .enable_all()
                 .build()
                 .expect("tokio runtime");
-            rt.block_on(command_loop(instances, cmd_rx, evt_tx));
+            rt.block_on(command_loop(instances, cmd_rx, evt_tx, done_tx));
         })
         .expect("spawn engine thread");
-    EngineHandle { cmd_tx, evt_rx }
+    EngineHandle {
+        cmd_tx,
+        evt_rx,
+        shutdown_done_rx: done_rx,
+    }
 }
 
 /// 运行中的实例：supervisor task 独占 Child，这里只保留强制终止令牌与存活标记。
@@ -44,6 +52,7 @@ async fn command_loop(
     instances: Vec<Instance>,
     mut cmd_rx: UnboundedReceiver<Command>,
     evt_tx: UnboundedSender<Event>,
+    done_tx: std_mpsc::SyncSender<()>,
 ) {
     let mut table: HashMap<String, Instance> = instances
         .into_iter()
@@ -181,12 +190,29 @@ async fn command_loop(
             Command::ShutdownAll => {
                 let ids: Vec<String> = running.keys().cloned().collect();
                 for id in ids {
-                    let _ = stop_async(&id, &table, &mut running, evt_tx.clone()).await;
+                    let _ = evt_tx.send(Event::State {
+                        id: id.clone(),
+                        state: RunState::Stopping,
+                        detail: None,
+                    });
+                    if let Err(e) = stop_async(&id, &table, &mut running, evt_tx.clone()).await {
+                        let _ = evt_tx.send(Event::Log {
+                            id: id.clone(),
+                            line: LogLine::system(format!("[WARN] 退出前停止失败：{e}")),
+                        });
+                        // 优雅停止失败时强制终止，避免残留数据库进程。
+                        if let Some(m) = running.remove(&id) {
+                            m.cancel.cancel();
+                            tokio::time::sleep(Duration::from_millis(200)).await;
+                        }
+                    }
                 }
                 break;
             }
         }
     }
+    // ShutdownAll 完成或命令通道关闭：通知 UI 可以安全退出。
+    let _ = done_tx.try_send(());
 }
 
 async fn prepare_async(inst: Instance, tx: UnboundedSender<Event>) -> Result<()> {

@@ -116,6 +116,20 @@ pub struct Draft {
     pub error: Option<String>,
 }
 
+/// 退出流程：用户请求关闭且仍有数据库运行时，显示关闭进度对话框。
+#[derive(Clone, Debug)]
+pub struct ShutdownState {
+    /// (实例 id, 显示名称) 快照，避免关闭过程中实例列表变化影响展示。
+    pub instances: Vec<(String, String)>,
+    pub started_at: std::time::Instant,
+    /// 引擎已确认所有实例停止（或超时兜底）。
+    pub done: bool,
+    /// 已向窗口发出主动 Close，后续 close_requested 不再拦截。
+    pub closing_requested: bool,
+    /// 显示“即将退出”的起始时刻，留一帧让用户看到完成状态。
+    pub finished_at: Option<std::time::Instant>,
+}
+
 /// Toast 消息分级：导出成功不再显示为红色。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToastLevel {

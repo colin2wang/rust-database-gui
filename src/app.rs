@@ -10,7 +10,8 @@ use crate::engine::EngineHandle;
 use crate::i18n;
 use crate::model::{Command, DetectTarget, Event, Instance, LogLine, RunState};
 use crate::state::{
-    apply_detected_to_draft, AppMode, ConfigDraft, Draft, InstanceView, Toast, ToastLevel,
+    apply_detected_to_draft, AppMode, ConfigDraft, Draft, InstanceView, ShutdownState, Toast,
+    ToastLevel,
 };
 use crate::theme::{self, ThemeKind};
 use crate::ui;
@@ -37,6 +38,8 @@ pub struct DbConsoleApp {
     pub(crate) logo: Option<egui::TextureHandle>,
     /// (探测时刻, 端口, 是否被占用)；配置页每帧读缓存，过期才重新探测。
     port_probe: Option<(Instant, u16, bool)>,
+    /// 退出前仍有数据库运行时显示关闭进度对话框。
+    pub(crate) shutdown: Option<ShutdownState>,
 }
 
 impl DbConsoleApp {
@@ -71,6 +74,7 @@ impl DbConsoleApp {
             yaml_preview_cache: None,
             logo,
             port_probe: None,
+            shutdown: None,
         };
         if !fonts_ok {
             app.toast = Some(Toast::new(
@@ -291,6 +295,74 @@ impl DbConsoleApp {
         self.yaml_preview_cache = Some((id.to_string(), draft.revision, text.clone()));
         text
     }
+
+    /// 拦截窗口关闭：仍有运行中的数据库时先显示关闭进度对话框，
+    /// 等引擎确认全部停止后再主动请求关闭窗口。
+    pub(crate) fn handle_shutdown(&mut self, ctx: &egui::Context) {
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+
+        if self.shutdown.is_none() && close_requested {
+            let pending: Vec<(String, String)> = self
+                .views
+                .iter()
+                .filter(|(_, v)| {
+                    matches!(
+                        v.state,
+                        RunState::Running
+                            | RunState::Starting
+                            | RunState::Stopping
+                            | RunState::Error(_)
+                    )
+                })
+                .map(|(id, v)| (id.clone(), v.config.name.clone()))
+                .collect();
+            if !pending.is_empty() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.shutdown = Some(ShutdownState {
+                    instances: pending,
+                    started_at: Instant::now(),
+                    done: false,
+                    closing_requested: false,
+                    finished_at: None,
+                });
+                let _ = self.engine.cmd_tx.send(Command::ShutdownAll);
+                ctx.request_repaint();
+                return;
+            }
+        }
+
+        let Some(state) = self.shutdown.as_mut() else {
+            return;
+        };
+
+        // 用户再次点关闭按钮：完成前持续拦截。
+        if close_requested && !state.closing_requested {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
+
+        if !state.done
+            && (self.engine.shutdown_done_rx.try_recv().is_ok()
+                || state.started_at.elapsed() >= Duration::from_secs(60))
+        {
+            state.done = true;
+        }
+
+        if state.done {
+            if state.finished_at.is_none() {
+                state.finished_at = Some(Instant::now());
+                ctx.request_repaint_after(Duration::from_millis(600));
+            } else if state
+                .finished_at
+                .is_some_and(|t| t.elapsed() >= Duration::from_millis(600))
+                && !state.closing_requested
+            {
+                state.closing_requested = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else {
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
+    }
 }
 
 impl eframe::App for DbConsoleApp {
@@ -321,12 +393,18 @@ impl eframe::App for DbConsoleApp {
             }
         }
         self.show_root(ctx);
+        self.handle_shutdown(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         let _ = self.engine.cmd_tx.send(Command::ShutdownAll);
         self.save_config();
-        // 给引擎一点时间执行优雅停止；kill_on_drop 是最后兜底。
-        std::thread::sleep(Duration::from_millis(300));
+        // 对话框流程已等待引擎确认，无需重复等待。
+        if self.shutdown.is_none() {
+            let _ = self
+                .engine
+                .shutdown_done_rx
+                .recv_timeout(Duration::from_secs(60));
+        }
     }
 }

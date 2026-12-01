@@ -12,6 +12,14 @@ use super::{
 
 pub struct PostgresDriver;
 
+/// 读取 PGDATA 环境变量（空值视为未设置）。
+/// 设置后 PG 的数据目录由环境决定，实例配置中的 data_dir 不再生效。
+pub(crate) fn pgdata_env() -> Option<PathBuf> {
+    std::env::var_os("PGDATA")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+}
+
 impl DbDriver for PostgresDriver {
     fn kind(&self) -> DbKind {
         DbKind::Postgres
@@ -23,22 +31,16 @@ impl DbDriver for PostgresDriver {
 
     /// PostgreSQL 默认数据目录：优先读取 PGDATA 环境变量，未设置时用 _console/data。
     fn default_data_dir(&self, root: &Path) -> PathBuf {
-        if let Some(p) = std::env::var_os("PGDATA") {
-            if !p.is_empty() {
-                let p = PathBuf::from(p);
-                return if p.is_absolute() { p } else { root.join(p) };
-            }
+        if let Some(p) = pgdata_env() {
+            return if p.is_absolute() { p } else { root.join(p) };
         }
         root.join("_console").join("data")
     }
 
     fn effective_data_dir(&self, inst: &Instance) -> PathBuf {
         // PGDATA 环境变量优先于实例配置；相对路径按实例根目录解析。
-        if let Some(p) = std::env::var_os("PGDATA") {
-            if !p.is_empty() {
-                let p = PathBuf::from(p);
-                return if p.is_absolute() { p } else { inst.root.join(p) };
-            }
+        if let Some(p) = pgdata_env() {
+            return if p.is_absolute() { p } else { inst.root.join(p) };
         }
         if inst.data_dir.as_os_str().is_empty() {
             self.default_data_dir(&inst.root)
@@ -63,7 +65,7 @@ impl DbDriver for PostgresDriver {
     fn prepare(&self, inst: &Instance, emit: &dyn Fn(String)) -> Result<()> {
         fs::create_dir_all(logs_dir(inst))?;
         let data = effective_data_dir(inst);
-        if std::env::var_os("PGDATA").is_some() {
+        if pgdata_env().is_some() {
             emit(format!("使用环境变量 PGDATA 指定的数据目录：{}", data.display()));
         }
         if data.join("PG_VERSION").is_file() {

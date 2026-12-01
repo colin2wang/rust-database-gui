@@ -100,4 +100,12 @@ pub const S: Strings = Strings {
     yaml_valid: "検証 OK",
     yaml_invalid: "検証エラー",
     wrap_lines: "折り返し",
+    // 終了進捗ダイアログ
+    closing_title: "データベースを閉じています",
+    closing_hint: "すべてのデータベースが停止すると、アプリは自動的に終了します。",
+    closing_progress: "停止済み",
+    closing_stopping: "停止中…",
+    closing_stopped: "停止済み",
+    closing_failed: "停止失敗（強制終了）",
+    closing_done: "すべて停止しました。終了します…",
 };

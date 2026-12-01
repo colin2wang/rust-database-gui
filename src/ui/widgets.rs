@@ -40,16 +40,31 @@ pub fn action_row<R>(ui: &mut egui::Ui, f: impl FnOnce(&mut egui::Ui) -> R) -> R
     .inner
 }
 
-/// 路径行：动作按钮固定在右侧，路径标签只吃掉剩余宽度。
-/// `actions` 按「从右到左」的顺序添加，避免长路径把按钮挤出可视区。
-pub fn path_row<R>(
+/// 路径行（两行式）：
+/// 第一行 = 标签 + 路径，同一水平容器内垂直居中，路径吃满剩余宽度；
+/// 第二行 = 动作按钮，靠右排列，给路径留出整行空间。
+/// `actions` 按「从右到左」的顺序添加。
+/// `label_width` 为该卡片内所有标签的最大宽度，保证各行标签右对齐到同一条线。
+pub fn path_field<R>(
     ui: &mut egui::Ui,
+    label: &str,
+    label_width: f32,
     path: &str,
     actions: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let r = actions(ui);
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.allocate_ui(egui::vec2(label_width, theme::CTRL_H), |ui| {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(label)
+                                .size(theme::FS_SMALL)
+                                .color(theme::TEXT_MUTED),
+                        ),
+                    );
+                });
+            });
             let width = ui.available_width().max(0.0);
             ui.add_sized(
                 egui::vec2(width, theme::CTRL_H),
@@ -61,11 +76,21 @@ pub fn path_row<R>(
                 .truncate()
                 .halign(egui::Align::LEFT),
             );
-            r
-        })
-        .inner
-    })
-    .inner
+        });
+    });
+    action_row(ui, actions)
+}
+
+/// 测量标签文本宽度（不换行），用于多行标签右对齐到同一列宽。
+pub fn label_width(ui: &egui::Ui, text: &str) -> f32 {
+    ui.painter()
+        .layout_no_wrap(
+            text.to_owned(),
+            egui::FontId::proportional(theme::FS_SMALL),
+            theme::TEXT_MUTED,
+        )
+        .size()
+        .x
 }
 
 /// 状态：一个 6px 色点 + 文字，不加胶囊背景。

@@ -100,4 +100,12 @@ pub const S: Strings = Strings {
     yaml_valid: "校验通过",
     yaml_invalid: "校验失败",
     wrap_lines: "换行",
+    // 关闭进度对话框
+    closing_title: "正在关闭数据库",
+    closing_hint: "请稍候，所有数据库关闭后程序将自动退出",
+    closing_progress: "已关闭",
+    closing_stopping: "正在关闭",
+    closing_stopped: "已关闭",
+    closing_failed: "关闭失败（已强制终止）",
+    closing_done: "全部已关闭，即将退出…",
 };
