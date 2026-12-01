@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
@@ -19,6 +19,32 @@ impl DbDriver for PostgresDriver {
 
     fn default_port(&self) -> u16 {
         5432
+    }
+
+    /// PostgreSQL 默认数据目录：优先读取 PGDATA 环境变量，未设置时用 _console/data。
+    fn default_data_dir(&self, root: &Path) -> PathBuf {
+        if let Some(p) = std::env::var_os("PGDATA") {
+            if !p.is_empty() {
+                let p = PathBuf::from(p);
+                return if p.is_absolute() { p } else { root.join(p) };
+            }
+        }
+        root.join("_console").join("data")
+    }
+
+    fn effective_data_dir(&self, inst: &Instance) -> PathBuf {
+        // PGDATA 环境变量优先于实例配置；相对路径按实例根目录解析。
+        if let Some(p) = std::env::var_os("PGDATA") {
+            if !p.is_empty() {
+                let p = PathBuf::from(p);
+                return if p.is_absolute() { p } else { inst.root.join(p) };
+            }
+        }
+        if inst.data_dir.as_os_str().is_empty() {
+            self.default_data_dir(&inst.root)
+        } else {
+            inst.data_dir.clone()
+        }
     }
 
     fn detect(&self, root: &Path) -> Result<Option<String>> {

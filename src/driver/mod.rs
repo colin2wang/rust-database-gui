@@ -40,6 +40,11 @@ pub trait DbDriver: Send + Sync {
     #[allow(dead_code)]
     fn default_port(&self) -> u16;
 
+    /// 默认数据目录（实例未指定 data_dir 时使用）：MySQL = basedir/data；PG = PGDATA 环境变量或 _console/data。
+    fn default_data_dir(&self, root: &Path) -> PathBuf;
+    /// 生效数据目录：用户指定的 data_dir 优先，留空时回落到各驱动默认值。
+    fn effective_data_dir(&self, inst: &crate::model::Instance) -> PathBuf;
+
     /// 检查 root 是否是本驱动的合法解压根目录，成功返回版本字符串。
     fn detect(&self, root: &Path) -> Result<Option<String>>;
 
@@ -127,18 +132,13 @@ pub fn decode_output(bytes: &[u8]) -> String {
     }
 }
 
-/// PostgreSQL 优先使用环境变量 PGDATA；未设置时回落到实例配置的数据目录。
-/// 相对路径按实例根目录解析，避免依赖引擎进程的工作目录。
+/// 默认/生效数据目录：逻辑在各驱动的 default_data_dir / effective_data_dir 中实现。
+pub fn default_data_dir(kind: DbKind, root: &Path) -> PathBuf {
+    driver_for(kind).default_data_dir(root)
+}
+
 pub fn effective_data_dir(inst: &crate::model::Instance) -> PathBuf {
-    if inst.kind == DbKind::Postgres {
-        if let Some(raw) = std::env::var_os("PGDATA") {
-            if !raw.is_empty() {
-                let p = PathBuf::from(raw);
-                return if p.is_absolute() { p } else { inst.root.join(p) };
-            }
-        }
-    }
-    inst.data_dir.clone()
+    driver_for(inst.kind).effective_data_dir(inst)
 }
 
 pub fn run_version(program: &Path) -> Result<String> {

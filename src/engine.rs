@@ -53,17 +53,17 @@ async fn command_loop(
 
     while let Some(cmd) = cmd_rx.recv().await {
         match cmd {
-            Command::Detect { id, root } => {
+            Command::Detect { target, root } => {
                 let result = auto_detect(&root);
                 let event = match result {
                     Ok((kind, version)) => Event::Detected {
-                        id,
+                        target,
                         kind: Some(kind),
                         version,
                         error: None,
                     },
                     Err(e) => Event::Detected {
-                        id,
+                        target,
                         kind: None,
                         version: None,
                         error: Some(e.to_string()),
@@ -171,6 +171,13 @@ async fn command_loop(
             Command::UpdateInstance { instance } => {
                 table.insert(instance.id.clone(), instance);
             }
+            Command::RemoveInstance { id } => {
+                // 运行中的实例先优雅停止，再从 table 移除，避免残留可误启动的条目。
+                if running.contains_key(&id) {
+                    let _ = stop_async(&id, &table, &mut running, evt_tx.clone()).await;
+                }
+                table.remove(&id);
+            }
             Command::ShutdownAll => {
                 let ids: Vec<String> = running.keys().cloned().collect();
                 for id in ids {
@@ -178,7 +185,6 @@ async fn command_loop(
                 }
                 break;
             }
-            // 扩展点：AddInstance / UpdateInstance / RemoveInstance
         }
     }
 }

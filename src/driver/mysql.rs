@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
 
@@ -22,6 +22,19 @@ impl DbDriver for MySqlDriver {
         3306
     }
 
+    /// MySQL 自带默认数据目录（basedir/data）；空值交给 mysqld 默认行为。
+    fn default_data_dir(&self, root: &Path) -> PathBuf {
+        root.join("data")
+    }
+
+    fn effective_data_dir(&self, inst: &Instance) -> PathBuf {
+        if inst.data_dir.as_os_str().is_empty() {
+            self.default_data_dir(&inst.root)
+        } else {
+            inst.data_dir.clone()
+        }
+    }
+
     fn detect(&self, root: &Path) -> Result<Option<String>> {
         let exe = root
             .join("bin")
@@ -41,12 +54,21 @@ impl DbDriver for MySqlDriver {
         fs::create_dir_all(&cdir)?;
         fs::create_dir_all(logs_dir(inst))?;
 
+        // 生效数据目录：data_dir 留空 = MySQL 自带默认（basedir/data）。
+        let data_dir = super::effective_data_dir(inst);
+
         // 1) 生成 my.ini，必须先于 initialize。
+        //    datadir 留空时不写该行，mysqld 使用自己默认的数据目录。
         let ini = cdir.join("my.ini");
+        let data_line = if inst.data_dir.as_os_str().is_empty() {
+            "# datadir 未指定，使用 MySQL 默认数据目录\n".to_string()
+        } else {
+            format!("datadir={}\n", path_for_config(&data_dir))
+        };
         let content = format!(
             "[mysqld]\n\
              basedir={root}\n\
-             datadir={data}\n\
+             {data_line}\
              port={port}\n\
              character-set-server=utf8mb4\n\
              collation-server=utf8mb4_0900_ai_ci\n\
@@ -56,7 +78,7 @@ impl DbDriver for MySqlDriver {
              port={port}\n\
              default-character-set=utf8mb4\n",
             root = path_for_config(&inst.root),
-            data = path_for_config(&inst.data_dir),
+            data_line = data_line,
             port = inst.port,
             err = path_for_config(&logs_dir(inst).join("mysql-error.log")),
         );
@@ -64,19 +86,19 @@ impl DbDriver for MySqlDriver {
         emit(format!("已生成配置 {}", ini.display()));
 
         // 2) 判定是否需要初始化。
-        let initialized = inst.data_dir.join("mysql").is_dir() || inst.data_dir.join("ibdata1").is_file();
+        let initialized = data_dir.join("mysql").is_dir() || data_dir.join("ibdata1").is_file();
         if initialized {
             emit("数据目录已存在，跳过初始化".into());
             return Ok(());
         }
-        if inst.data_dir.exists() && fs::read_dir(&inst.data_dir)?.next().is_some() {
+        if data_dir.exists() && fs::read_dir(&data_dir)?.next().is_some() {
             bail!(
                 "数据目录非空但不是有效的 MySQL 数据目录，请手工检查：{}",
-                inst.data_dir.display()
+                data_dir.display()
             );
         }
-        fs::create_dir_all(&inst.data_dir)
-            .with_context(|| format!("创建数据目录失败：{}", inst.data_dir.display()))?;
+        fs::create_dir_all(&data_dir)
+            .with_context(|| format!("创建数据目录失败：{}", data_dir.display()))?;
 
         emit("执行 mysqld --initialize-insecure --console（root 空密码，仅限本机开发）…".into());
         // --defaults-file 必须是第一个参数。

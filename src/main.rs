@@ -6,22 +6,32 @@ mod app;
 mod config;
 mod driver;
 mod engine;
+mod i18n;
+mod icons;
 mod logbuf;
 mod model;
+mod state;
+mod theme;
+mod ui;
 
 fn main() -> eframe::Result<()> {
     let instances = config::load().unwrap_or_default();
     let engine = engine::spawn_engine(instances.clone());
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size([1280.0, 820.0])
+        .with_min_inner_size([1024.0, 680.0]);
+    if let Some(icon) = icons::window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([1180.0, 760.0])
-            .with_min_inner_size([900.0, 600.0]),
+        viewport,
         ..Default::default()
     };
 
     eframe::run_native(
-        "多数据库启动控制台",
+        "Multi-DB Startup Console",
         options,
         Box::new(move |cc| {
             Ok(Box::new(app::DbConsoleApp::new(cc, engine, instances)) as Box<dyn eframe::App>)

@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use crate::model::{LogLevel, LogLine};
 
+#[derive(Debug)]
 pub struct LogBuffer {
     pub lines: VecDeque<LogLine>,
     pub cap: usize,

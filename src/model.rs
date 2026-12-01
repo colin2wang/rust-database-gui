@@ -36,16 +36,6 @@ pub enum RunState {
 }
 
 impl RunState {
-    pub fn label(&self) -> &str {
-        match self {
-            RunState::Stopped => "已停止",
-            RunState::Starting => "启动中",
-            RunState::Running => "运行中",
-            RunState::Stopping => "停止中",
-            RunState::Error(_) => "错误",
-        }
-    }
-
     pub fn busy(&self) -> bool {
         matches!(self, RunState::Starting | RunState::Stopping)
     }
@@ -62,6 +52,9 @@ pub struct Instance {
     pub user: String,
     pub password: Option<String>,
     pub auto_start: bool,
+    /// 用户是否手动改过端口；为 true 时重新识别不会覆盖端口。
+    #[serde(default)]
+    pub port_is_custom: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,22 +92,37 @@ impl LogLine {
     }
 }
 
+/// 识别请求的目标：来自添加表单的草稿（携带草稿 id，用于丢弃迟到事件），还是某个已存实例。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DetectTarget {
+    Draft(String),
+    Instance(String),
+}
+
+impl DetectTarget {
+    pub fn id(&self) -> &str {
+        match self {
+            DetectTarget::Draft(id) | DetectTarget::Instance(id) => id,
+        }
+    }
+}
+
 // ---------- UI -> Engine ----------
 pub enum Command {
-    Detect { id: String, root: PathBuf },
+    Detect { target: DetectTarget, root: PathBuf },
     Prepare { id: String },
     Start { id: String },
     Stop { id: String },
     Restart { id: String },
     UpdateInstance { instance: Instance },
+    RemoveInstance { id: String },
     ShutdownAll,
-    // 扩展点：AddInstance / RemoveInstance
 }
 
 // ---------- Engine -> UI ----------
 pub enum Event {
     Detected {
-        id: String,
+        target: DetectTarget,
         kind: Option<DbKind>,
         version: Option<String>,
         error: Option<String>,

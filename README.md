@@ -1,6 +1,8 @@
 # Multi-Database Graphical Startup Console
 
-A local database process console built with Rust + egui/eframe for managing MySQL / PostgreSQL instances unpacked from official ZIP (no-installer) distributions. **It only handles process start/stop and log viewing — no SQL editor, and no Windows services are registered.**
+![Rust](https://img.shields.io/badge/Rust-1.85+-DEA584?logo=rust&logoColor=black) ![egui/eframe](https://img.shields.io/badge/egui%2Feframe-0.31-E43717?logo=rust&logoColor=white) ![Tokio](https://img.shields.io/badge/Tokio-1-79589A?logo=tokio&logoColor=white) ![MySQL](https://img.shields.io/badge/MySQL-4479A1?logo=mysql&logoColor=white) ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+
+A local database process console for managing database instances unpacked from official ZIP (no-installer) distributions. **It only handles process start/stop and log viewing — no SQL editor, and no Windows services are registered.**
 
 > **Security notice: this project is for local development only.** MySQL is initialized with `--initialize-insecure` (root with empty password), PostgreSQL uses `trust` authentication, and passwords are stored in plaintext in the config files. Do not use it in production or on a public network; the databases listen only on `127.0.0.1` / `localhost`.
 

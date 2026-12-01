@@ -3,6 +3,10 @@ name = "rust-database-gui"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "database-gui"
+path = "src/main.rs"
+
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
@@ -16,3 +20,11 @@ tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 toml = "0.8"
 uuid = { version = "1", features = ["v4"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+resvg = "0.44"
+tiny-skia = "0.11"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
