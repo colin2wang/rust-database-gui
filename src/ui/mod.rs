@@ -1,8 +1,10 @@
 mod detail;
 mod logs;
+mod run;
 mod sidebar;
 mod toast;
 mod top;
+mod yaml_preview;
 pub(crate) mod widgets;
 
 use std::path::Path;
@@ -10,6 +12,7 @@ use std::path::Path;
 use eframe::egui;
 
 use crate::app::DbConsoleApp;
+use crate::state::AppMode;
 use crate::theme;
 
 impl DbConsoleApp {
@@ -37,17 +40,16 @@ impl DbConsoleApp {
             )
             .show(ctx, |ui| self.ui_instances(ui));
 
-        // ---------- 内容区：详情按内容高度，日志吃满剩余 ----------
+        // ---------- 内容区：按模式只渲染配置页或运行页 ----------
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(theme::BG_APP)
                     .inner_margin(egui::Margin::symmetric(20, 14)),
             )
-            .show(ctx, |ui| {
-                self.ui_actions(ui);
-                ui.add_space(14.0);
-                self.ui_logs(ui);
+            .show(ctx, |ui| match self.mode {
+                AppMode::Config => self.ui_config_page(ui),
+                AppMode::Run => self.ui_run_page(ui),
             });
 
         // ---------- 浮层必须最后绘制 ----------

@@ -2,6 +2,7 @@ mod en;
 mod ja;
 mod zh;
 
+use crate::config::ConfigIssue;
 use crate::model::{LogLevel, RunState};
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -137,6 +138,31 @@ pub fn save_fail(e: &str) -> String {
     }
 }
 
+pub fn yaml_lines(n: usize) -> String {
+    match lang() {
+        Lang::Zh => format!("共 {} 行", n),
+        Lang::En => format!("{} lines", n),
+        Lang::Ja => format!("{} 行", n),
+    }
+}
+
+pub fn config_issue(issue: ConfigIssue) -> String {
+    match (lang(), issue) {
+        (Lang::Zh, ConfigIssue::Name) => "名称不能为空".to_string(),
+        (Lang::Zh, ConfigIssue::Root) => "根目录不存在或不可用".to_string(),
+        (Lang::Zh, ConfigIssue::Port) => "端口必须在 1–65535 之间".to_string(),
+        (Lang::Zh, ConfigIssue::User) => "用户不能为空".to_string(),
+        (Lang::En, ConfigIssue::Name) => "Name cannot be empty".to_string(),
+        (Lang::En, ConfigIssue::Root) => "Root directory is missing or invalid".to_string(),
+        (Lang::En, ConfigIssue::Port) => "Port must be between 1 and 65535".to_string(),
+        (Lang::En, ConfigIssue::User) => "User cannot be empty".to_string(),
+        (Lang::Ja, ConfigIssue::Name) => "名前は必須です".to_string(),
+        (Lang::Ja, ConfigIssue::Root) => "ルートディレクトリが無効です".to_string(),
+        (Lang::Ja, ConfigIssue::Port) => "ポートは 1〜65535 の範囲で指定してください".to_string(),
+        (Lang::Ja, ConfigIssue::User) => "ユーザーは必須です".to_string(),
+    }
+}
+
 pub fn port_adjust(p: u16) -> String {
     match lang() {
         Lang::Zh => format!("端口冲突，已自动调整为 {}", p),
@@ -182,7 +208,6 @@ pub struct Strings {
     pub no_match: &'static str,
     pub deleted_toast: &'static str,
     // 详情
-    pub overview: &'static str,
     pub select_first: &'static str,
     pub more: &'static str,
     pub unsaved: &'static str,
@@ -195,7 +220,6 @@ pub struct Strings {
     pub f_port: &'static str,
     pub f_user: &'static str,
     pub f_password: &'static str,
-    pub f_autostart: &'static str,
     pub f_autostart_hint: &'static str,
     pub hide_pw: &'static str,
     pub show_pw: &'static str,
@@ -241,4 +265,20 @@ pub struct Strings {
     // 提示
     pub export_none: &'static str,
     pub copied: &'static str,
+    // 配置 / 运行分离
+    pub tab_config: &'static str,
+    pub tab_run: &'static str,
+    pub config_editor: &'static str,
+    pub run_status: &'static str,
+    pub restore_defaults: &'static str,
+    pub config_saved: &'static str,
+    pub unsaved_run_hint: &'static str,
+    pub group_basic: &'static str,
+    pub group_paths: &'static str,
+    pub group_connection: &'static str,
+    pub group_startup: &'static str,
+    pub yaml_preview: &'static str,
+    pub yaml_valid: &'static str,
+    pub yaml_invalid: &'static str,
+    pub wrap_lines: &'static str,
 }

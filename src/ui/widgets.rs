@@ -176,6 +176,24 @@ pub fn ghost_button(text: &str) -> egui::Button<'_> {
     .stroke(Stroke::NONE)
 }
 
+/// 顶栏页签：选中态使用主色淡底与加粗文字，未选中态保持轻量。
+pub fn mode_tab(text: &str, active: bool) -> egui::Button<'_> {
+    egui::Button::new(
+        egui::RichText::new(text)
+            .color(if active { theme::ACCENT } else { theme::TEXT_MUTED })
+            .size(theme::FS_BODY)
+            .strong(),
+    )
+    .fill(if active {
+        theme::ACCENT_SOFT
+    } else {
+        Color32::TRANSPARENT
+    })
+    .stroke(Stroke::NONE)
+    .corner_radius(CornerRadius::same(theme::RADIUS_BTN))
+    .min_size(egui::vec2(64.0, theme::CTRL_H))
+}
+
 /// 带边框的文字小按钮（📁 选择 / ⧉ 复制 / 打开 / 默认）。
 /// 独立小内边距：全局 button_padding 偏大，行内多枚按钮会超宽被裁剪。
 /// egui 0.31 的 Button 没有 padding 方法，这里在作用域内临时收紧后恢复。
@@ -207,4 +225,20 @@ pub fn field_label(ui: &mut egui::Ui, text: &str) {
             ),
         );
     });
+}
+
+/// 可编辑控件的局部样式作用域：未激活也有浅灰描边，悬停/聚焦改用主色。
+/// 只在该作用域内生效，避免污染按钮、复选框、日志工具条等全局控件。
+pub fn editable_scope<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let previous = (**ui.style()).clone();
+    let mut style = previous.clone();
+    style.visuals.extreme_bg_color = theme::BG_CARD;
+    style.visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, theme::BORDER);
+    style.visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, theme::ACCENT);
+    style.visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, theme::ACCENT);
+
+    ui.set_style(style);
+    let result = add(ui);
+    ui.set_style(previous);
+    result
 }

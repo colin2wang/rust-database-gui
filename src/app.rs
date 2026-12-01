@@ -8,12 +8,13 @@ use tokio::sync::mpsc::error::TryRecvError;
 use crate::config;
 use crate::engine::EngineHandle;
 use crate::i18n;
-use crate::model::{Command, DbKind, DetectTarget, Event, Instance, LogLine, RunState};
-use crate::state::{apply_detected_to_instance, Draft, InstanceView, Toast, ToastLevel};
+use crate::model::{Command, DetectTarget, Event, Instance, LogLine, RunState};
+use crate::state::{
+    apply_detected_to_draft, AppMode, ConfigDraft, Draft, InstanceView, Toast, ToastLevel,
+};
 use crate::theme::{self, ThemeKind};
 use crate::ui;
 
-pub const SAVE_DEBOUNCE: Duration = Duration::from_millis(500);
 pub(crate) const TOAST_TTL: Duration = Duration::from_secs(4);
 /// 端口占用探测的最小间隔：port_open 是阻塞 TCP 连接，不能每帧执行。
 const PORT_PROBE_INTERVAL: Duration = Duration::from_secs(2);
@@ -27,11 +28,14 @@ pub struct DbConsoleApp {
     pub(crate) draft: Draft,
     pub(crate) search: String,
     pub(crate) show_password: bool,
-    /// (实例 id, 数据目录输入框文本)；留空 = 使用数据库默认数据目录。
-    pub(crate) data_dir_buf: (String, String),
+    pub(crate) mode: AppMode,
+    /// 按实例 id 缓存未保存的配置草稿；切换页签或实例不会丢失。
+    pub(crate) config_drafts: BTreeMap<String, ConfigDraft>,
+    pub(crate) yaml_wrap: bool,
+    /// (实例 id, 草稿版本, YML 文本)；仅草稿变化时重新序列化。
+    pub(crate) yaml_preview_cache: Option<(String, u64, String)>,
     pub(crate) logo: Option<egui::TextureHandle>,
-    pub(crate) save_due: Option<Instant>,
-    /// (探测时刻, 端口, 是否被占用)；详情区每帧读缓存，过期才重新探测。
+    /// (探测时刻, 端口, 是否被占用)；配置页每帧读缓存，过期才重新探测。
     port_probe: Option<(Instant, u16, bool)>,
 }
 
@@ -61,9 +65,11 @@ impl DbConsoleApp {
             draft: Draft::default(),
             search: String::new(),
             show_password: false,
-            data_dir_buf: (String::new(), String::new()),
+            mode: AppMode::Config,
+            config_drafts: BTreeMap::new(),
+            yaml_wrap: true,
+            yaml_preview_cache: None,
             logo,
-            save_due: None,
             port_probe: None,
         };
         if !fonts_ok {
@@ -104,14 +110,16 @@ impl DbConsoleApp {
                 if let Some(e) = error {
                     self.toast = Some(Toast::new(ToastLevel::Error, e));
                 } else if let Some(k) = kind {
+                    let saved = self.views.get(&id).map(|v| v.config.clone());
+                    if let Some(saved) = saved {
+                        let draft = self
+                            .config_drafts
+                            .entry(id.clone())
+                            .or_insert_with(|| ConfigDraft::from_instance(&saved));
+                        let _ = apply_detected_to_draft(draft, k);
+                    }
                     if let Some(view) = self.views.get_mut(&id) {
-                        let changed = apply_detected_to_instance(view, k, version.clone());
-                        if changed {
-                            let _ = self
-                                .engine
-                                .cmd_tx
-                                .send(Command::UpdateInstance { instance: view.config.clone() });
-                        }
+                        view.detected_version = version;
                     }
                 }
             }
@@ -167,10 +175,6 @@ impl DbConsoleApp {
         } else {
             d.name.trim().to_string()
         };
-        let user = match kind {
-            DbKind::MySql => "root",
-            DbKind::Postgres => "postgres",
-        };
         let instance = Instance {
             id: id.clone(),
             name,
@@ -178,7 +182,7 @@ impl DbConsoleApp {
             root: root.clone(),
             data_dir: crate::driver::default_data_dir(kind, &root),
             port,
-            user: user.to_string(),
+            user: ConfigDraft::default_user(kind).to_string(),
             password: None,
             auto_start: false,
             port_is_custom: false,
@@ -188,8 +192,10 @@ impl DbConsoleApp {
             .cmd_tx
             .send(Command::UpdateInstance { instance: instance.clone() });
         self.views.insert(id.clone(), InstanceView::new(instance));
-        self.selected = Some(id);
-        self.mark_save();
+        self.selected = Some(id.clone());
+        self.config_drafts.remove(&id);
+        self.yaml_preview_cache = None;
+        self.save_config();
         if adjusted {
             self.toast =
                 Some(Toast::new(ToastLevel::Info, i18n::port_adjust(port)));
@@ -198,12 +204,8 @@ impl DbConsoleApp {
         Draft::default()
     }
 
-    pub(crate) fn mark_save(&mut self) {
-        self.save_due = Some(Instant::now());
-    }
-
     /// 端口占用探测（带 2 秒缓存）。port_open 是阻塞 TCP 连接，
-    /// 详情区每帧调用会卡住 UI 线程，必须走缓存。
+    /// 配置页每帧调用会卡住 UI 线程，必须走缓存。
     pub(crate) fn probe_port(&mut self, port: u16) -> bool {
         if let Some((t, p, used)) = self.port_probe {
             if p == port && t.elapsed() < PORT_PROBE_INTERVAL {
@@ -215,12 +217,79 @@ impl DbConsoleApp {
         used
     }
 
-    fn save_config(&mut self) {
+    /// 立即持久化当前已确认实例配置。结构操作（添加/删除）与退出时调用。
+    pub(crate) fn save_config(&mut self) {
         let instances: Vec<Instance> =
             self.views.values().map(|v| v.config.clone()).collect();
         if let Err(e) = config::save(&instances) {
             self.toast = Some(Toast::new(ToastLevel::Error, i18n::save_fail(&e.to_string())));
         }
+    }
+
+    /// 提交指定实例的配置草稿：写回运行视图、同步引擎并落盘。
+    pub(crate) fn save_config_draft(&mut self, id: &str) {
+        let saved = {
+            let Some(draft) = self.config_drafts.get_mut(id) else { return };
+            debug_assert_eq!(draft.id, id);
+            if !draft.dirty {
+                return;
+            }
+            draft.commit();
+            draft.editing.clone()
+        };
+        if let Some(view) = self.views.get_mut(id) {
+            view.config = saved.clone();
+        }
+        let _ = self
+            .engine
+            .cmd_tx
+            .send(Command::UpdateInstance { instance: saved });
+        self.save_config();
+        self.toast = Some(Toast::new(
+            ToastLevel::Success,
+            i18n::t().config_saved,
+        ));
+    }
+
+    pub(crate) fn cancel_config_draft(&mut self, id: &str) {
+        if let Some(draft) = self.config_drafts.get_mut(id) {
+            draft.cancel();
+        }
+    }
+
+    pub(crate) fn reset_config_draft(&mut self, id: &str) {
+        let saved = self.views.get(id).map(|v| v.config.clone());
+        if let Some(saved) = saved {
+            let draft = self
+                .config_drafts
+                .entry(id.to_string())
+                .or_insert_with(|| ConfigDraft::from_instance(&saved));
+            draft.reset_to_default();
+        }
+    }
+
+    pub(crate) fn has_dirty_draft(&self, id: &str) -> bool {
+        self.config_drafts
+            .get(id)
+            .map(|d| d.dirty)
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn any_dirty_draft(&self) -> bool {
+        self.config_drafts.values().any(|d| d.dirty)
+    }
+
+    /// 根据草稿版本缓存 YML 文本，避免每帧重复序列化。
+    pub(crate) fn yaml_preview(&mut self, id: &str, draft: &ConfigDraft) -> String {
+        if let Some((cached_id, revision, text)) = &self.yaml_preview_cache {
+            if cached_id == id && *revision == draft.revision {
+                return text.clone();
+            }
+        }
+        let text = config::to_yaml(&draft.editing)
+            .unwrap_or_else(|e| format!("# YML 序列化失败: {e}\n"));
+        self.yaml_preview_cache = Some((id.to_string(), draft.revision, text.clone()));
+        text
     }
 }
 
@@ -251,16 +320,6 @@ impl eframe::App for DbConsoleApp {
                 ctx.request_repaint_after(TOAST_TTL.saturating_sub(t.born.elapsed()));
             }
         }
-        // 落盘 debounce：500ms 静默窗口内合并为一次写入。
-        if let Some(due) = self.save_due {
-            if due.elapsed() >= SAVE_DEBOUNCE {
-                self.save_due = None;
-                self.save_config();
-            } else {
-                ctx.request_repaint_after(SAVE_DEBOUNCE - due.elapsed());
-            }
-        }
-
         self.show_root(ctx);
     }
 

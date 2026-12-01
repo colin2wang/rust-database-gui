@@ -8,6 +8,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Instance;
 
+/// YML 预览区的轻量校验结果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfigIssue {
+    Name,
+    Root,
+    Port,
+    User,
+}
+
 const BASE_FILE: &str = "base.yml";
 const INSTANCES_DIR: &str = "instances";
 const LEGACY_SINGLE_FILE: &str = "instances.yml";
@@ -157,8 +166,30 @@ fn load_base_config() -> BaseConfig {
     serde_yaml::from_str(&text).unwrap_or_default()
 }
 
+/// 与落盘文件共用同一套序列化格式，供配置页只读预览使用。
+pub fn to_yaml<T: Serialize>(value: &T) -> Result<String> {
+    serde_yaml::to_string(value).context("序列化配置失败")
+}
+
+/// 配置页只读预览的轻量校验。数据目录允许为空（使用数据库默认目录）。
+pub fn validate_instance(inst: &Instance) -> Result<(), ConfigIssue> {
+    if inst.name.trim().is_empty() {
+        return Err(ConfigIssue::Name);
+    }
+    if inst.root.as_os_str().is_empty() || !inst.root.is_dir() {
+        return Err(ConfigIssue::Root);
+    }
+    if inst.port == 0 {
+        return Err(ConfigIssue::Port);
+    }
+    if inst.user.trim().is_empty() {
+        return Err(ConfigIssue::User);
+    }
+    Ok(())
+}
+
 fn write_yaml_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    let text = serde_yaml::to_string(value).context("序列化配置失败")?;
+    let text = to_yaml(value)?;
     let tmp = path.with_extension("yml.tmp");
     fs::write(&tmp, &text).with_context(|| format!("写临时配置失败：{}", tmp.display()))?;
     if fs::rename(&tmp, path).is_err() {
@@ -191,5 +222,58 @@ fn safe_file_name(id: &str) -> String {
         "instance".to_string()
     } else {
         name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::DbKind;
+
+    fn sample() -> Instance {
+        Instance {
+            id: "cfg-1".into(),
+            name: "local".into(),
+            kind: DbKind::MySql,
+            root: std::env::temp_dir(),
+            data_dir: PathBuf::new(),
+            port: 3306,
+            user: "root".into(),
+            password: Some("secret".into()),
+            auto_start: false,
+            port_is_custom: false,
+        }
+    }
+
+    #[test]
+    fn yml_preview_round_trips_instance() {
+        let inst = sample();
+        let yaml = to_yaml(&inst).expect("serialize instance");
+        let back: Instance = serde_yaml::from_str(&yaml).expect("parse instance yaml");
+
+        assert_eq!(back.id, inst.id);
+        assert_eq!(back.kind, inst.kind);
+        assert_eq!(back.port, inst.port);
+        assert_eq!(back.password.as_deref(), Some("secret"));
+        assert!(!back.port_is_custom);
+    }
+
+    #[test]
+    fn validate_instance_reports_first_issue() {
+        let mut inst = sample();
+        inst.name.clear();
+        assert_eq!(validate_instance(&inst), Err(ConfigIssue::Name));
+
+        inst = sample();
+        inst.root = PathBuf::from("");
+        assert_eq!(validate_instance(&inst), Err(ConfigIssue::Root));
+
+        inst = sample();
+        inst.port = 0;
+        assert_eq!(validate_instance(&inst), Err(ConfigIssue::Port));
+
+        inst = sample();
+        inst.user.clear();
+        assert_eq!(validate_instance(&inst), Err(ConfigIssue::User));
     }
 }

@@ -27,7 +27,6 @@ pub const S: Strings = Strings {
     no_match: "没有匹配的实例",
     deleted_toast: "实例已删除",
     // 详情
-    overview: "实例概览",
     select_first: "请先在左侧添加或选择一个实例",
     more: "更多 ▾",
     unsaved: "未保存",
@@ -40,7 +39,6 @@ pub const S: Strings = Strings {
     f_port: "端口",
     f_user: "用户",
     f_password: "密码（可选）",
-    f_autostart: "程序启动时自动运行",
     f_autostart_hint: "程序启动时自动运行",
     hide_pw: "隐藏密码",
     show_pw: "显示密码",
@@ -86,4 +84,20 @@ pub const S: Strings = Strings {
     // 提示
     export_none: "当前没有可导出的日志",
     copied: "已复制到剪贴板",
+    // 配置 / 运行分离
+    tab_config: "配置",
+    tab_run: "运行",
+    config_editor: "实例配置",
+    run_status: "运行状态",
+    restore_defaults: "恢复默认",
+    config_saved: "配置已保存",
+    unsaved_run_hint: "存在未保存的配置修改；当前运行仍使用已保存的参数。",
+    group_basic: "基本信息",
+    group_paths: "目录",
+    group_connection: "连接与安全",
+    group_startup: "启动行为",
+    yaml_preview: "YML 配置预览 · 只读",
+    yaml_valid: "校验通过",
+    yaml_invalid: "校验失败",
+    wrap_lines: "换行",
 };

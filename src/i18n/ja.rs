@@ -27,7 +27,6 @@ pub const S: Strings = Strings {
     no_match: "一致するインスタンスがありません",
     deleted_toast: "インスタンスを削除しました",
     // 詳細
-    overview: "インスタンス概要",
     select_first: "先に左側でインスタンスを追加または選択してください",
     more: "その他 ▾",
     unsaved: "未保存",
@@ -40,7 +39,6 @@ pub const S: Strings = Strings {
     f_port: "ポート",
     f_user: "ユーザー",
     f_password: "パスワード（任意）",
-    f_autostart: "アプリ起動時に自動実行",
     f_autostart_hint: "アプリ起動時に自動実行",
     hide_pw: "パスワードを隠す",
     show_pw: "パスワードを表示",
@@ -86,4 +84,20 @@ pub const S: Strings = Strings {
     // ヒント
     export_none: "エクスポートできるログがありません",
     copied: "クリップボードにコピーしました",
+    // 設定 / 実行の分離
+    tab_config: "設定",
+    tab_run: "実行",
+    config_editor: "インスタンス設定",
+    run_status: "実行状態",
+    restore_defaults: "既定に戻す",
+    config_saved: "設定を保存しました",
+    unsaved_run_hint: "未保存の設定変更があります。実行中は保存済みの設定が使用されます。",
+    group_basic: "基本情報",
+    group_paths: "ディレクトリ",
+    group_connection: "接続とセキュリティ",
+    group_startup: "起動動作",
+    yaml_preview: "YML プレビュー · 読み取り専用",
+    yaml_valid: "検証 OK",
+    yaml_invalid: "検証エラー",
+    wrap_lines: "折り返し",
 };

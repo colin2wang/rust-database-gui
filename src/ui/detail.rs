@@ -1,18 +1,26 @@
 use eframe::egui;
 
-use super::{open_dir, shorten};
-use super::widgets;
+use super::{open_dir, widgets};
 use crate::app::DbConsoleApp;
-use crate::driver;
-use crate::model::{Command, DetectTarget, RunState};
+use crate::config;
+use crate::i18n;
+use crate::model::DbKind;
+use crate::state::ConfigDraft;
 use crate::theme;
 
+#[derive(Clone, Copy)]
+enum ConfigAction {
+    Save,
+    Cancel,
+    Reset,
+}
+
 impl DbConsoleApp {
-    /// 详情区：加粗小标题 + 动作槽 / 左只读概览 / 右编辑 / 底部操作条。
-    pub fn ui_actions(&mut self, ui: &mut egui::Ui) {
-        let t = crate::i18n::t();
+    /// 配置页：左侧可视化表单 + 右侧只读 YML 预览，不显示运行按钮和日志。
+    pub fn ui_config_page(&mut self, ui: &mut egui::Ui) {
+        let t = i18n::t();
         let Some(id) = self.selected.clone() else {
-            widgets::section(ui, t.overview, |ui| {
+            widgets::section(ui, t.config_editor, |ui| {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(t.select_first)
@@ -22,58 +30,33 @@ impl DbConsoleApp {
             });
             return;
         };
-        if !self.views.contains_key(&id) {
+        let Some(saved) = self.views.get(&id).map(|v| v.config.clone()) else {
             return;
-        }
-
-        // 先把只读快照取出来：左列概览只用局部变量，不碰 self；
-        // 全函数只有右列编辑区需要 &mut self.views，借用关系干净。
-        let (name, kind, root, port, _version, state, runtime, data_dir) = {
-            let v = &self.views[&id];
-            (
-                v.config.name.clone(),
-                v.config.kind,
-                v.config.root.clone(),
-                v.config.port,
-                v.detected_version.clone().unwrap_or_default(),
-                v.state.clone(),
-                v.started_at.map(|t| t.elapsed()),
-                driver::effective_data_dir(&v.config),
-            )
         };
-        let unsaved = self.save_due.is_some();
-        let busy = state.busy();
-        let port_used = self.probe_port(port);
-        let mut dirty = false;
-        let mut toggle_password = false;
-        let mut action: Option<Command> = None;
-        let mut open_root = false;
 
-        widgets::section(ui, t.overview, |ui| {
-            // ---------- 动作槽：action_row 把高度锁死为内容高度，「更多」回到右上角 ----------
+        let mut draft = self
+            .config_drafts
+            .remove(&id)
+            .unwrap_or_else(|| ConfigDraft::from_instance(&saved));
+        let port_used = self.probe_port(draft.editing.port);
+        let yaml = self.yaml_preview(&id, &draft);
+        let issue = config::validate_instance(&draft.editing).err();
+        let valid = issue.is_none();
+        let status = match issue {
+            Some(issue) => format!("{} · {}", t.yaml_invalid, i18n::config_issue(issue)),
+            None => t.yaml_valid.to_string(),
+        };
+
+        let mut action: Option<ConfigAction> = None;
+        let mut open_root = false;
+        let mut copy_yaml = false;
+        let mut show_pw = self.show_password;
+        let mut wrap = self.yaml_wrap;
+        let root_to_open = draft.editing.root.clone();
+
+        widgets::section(ui, t.config_editor, |ui| {
             widgets::action_row(ui, |ui| {
-                ui.menu_button(t.more, |ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(t.initialize)).clicked() {
-                        action = Some(Command::Prepare { id: id.clone() });
-                        ui.close_menu();
-                    }
-                    if ui.button(t.re_detect).clicked() {
-                        action = Some(Command::Detect {
-                            target: DetectTarget::Instance(id.clone()),
-                            root: root.clone(),
-                        });
-                        ui.close_menu();
-                    }
-                    if ui.button(t.open_dir).clicked() {
-                        open_root = true;
-                        ui.close_menu();
-                    }
-                    if ui.button(t.save_config).clicked() {
-                        dirty = true;
-                        ui.close_menu();
-                    }
-                });
-                if unsaved {
+                if draft.dirty {
                     ui.add_space(theme::SM);
                     ui.add(
                         egui::Label::new(
@@ -83,275 +66,295 @@ impl DbConsoleApp {
                         ),
                     );
                 }
+                if ui.add(widgets::primary_button(t.save_config)).clicked() {
+                    action = Some(ConfigAction::Save);
+                }
+                if ui.add(widgets::secondary_button(t.cancel)).clicked() {
+                    action = Some(ConfigAction::Cancel);
+                }
+                if ui.add(widgets::ghost_button(t.restore_defaults)).clicked() {
+                    action = Some(ConfigAction::Reset);
+                }
             });
             ui.add_space(theme::SM);
 
-            // ---------- 左右两列 ----------
             ui.columns(2, |cols| {
-                // ===== 左：只读概览 =====
-                cols[0].vertical(|ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(shorten(&name, 30))
-                                .size(theme::FS_H1)
-                                .strong()
-                                .color(theme::TEXT_PRIMARY),
-                        )
-                        .truncate(),
-                    );
-                    ui.add_space(theme::SM);
-                    ui.horizontal(|ui| {
-                        widgets::status_badge(ui, &state);
-                        widgets::kind_text(ui, kind);
-                    });
-                    ui.add_space(theme::MD);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(t.conn_addr)
-                                .size(theme::FS_SMALL)
-                                .color(theme::TEXT_MUTED),
-                        ),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(format!("127.0.0.1 : {port}"))
-                                .size(theme::FS_BODY)
-                                .color(theme::TEXT_PRIMARY),
-                        ),
-                    );
-                    ui.add_space(theme::SM);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(t.data_dir)
-                                .size(theme::FS_SMALL)
-                                .color(theme::TEXT_MUTED),
-                        ),
-                    );
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(data_dir.to_string_lossy().to_string())
-                                .size(theme::FS_SMALL)
-                                .color(theme::TEXT_MUTED),
-                        )
-                        .truncate(),
-                    );
-                    ui.add_space(theme::SM);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(
-                                runtime
-                                    .map(|s| crate::i18n::running(s.as_secs()))
-                                    .unwrap_or_else(|| t.not_running.to_string()),
-                            )
-                            .size(theme::FS_SMALL)
-                            .color(if runtime.is_some() {
-                                theme::OK
-                            } else {
-                                theme::TEXT_MUTED
-                            }),
-                        ),
-                    );
-                });
-
-                // ===== 右：参数编辑 =====
-                cols[1].vertical(|ui| {
-                    let view = &mut self.views.get_mut(&id).unwrap().config;
-                    egui::Grid::new(format!("editor-{id}"))
-                        .num_columns(2)
-                        .spacing([theme::MD, theme::SM])
-                        .show(ui, |ui| {
-                            // 名称
-                            widgets::field_label(ui, t.f_name);
-                            dirty |= ui
-                                .add_sized(
-                                    egui::vec2(ui.available_width(), theme::CTRL_H),
-                                    egui::TextEdit::singleline(&mut view.name),
-                                )
-                                .changed();
-                            ui.end_row();
-
-                            // 根目录（文件夹对话框选择 / 可复制 / 可打开）
-                            widgets::field_label(ui, t.f_root);
-                            let root_text = view.root.to_string_lossy().to_string();
-                            widgets::path_row(ui, &root_text, |ui| {
-                                if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
-                                    open_root = true;
-                                }
-                                if widgets::icon_button(ui, t.copy, t.copy_path).clicked() {
-                                    ui.ctx().copy_text(root_text.clone());
-                                }
-                                if widgets::icon_button(ui, t.pick_root_dir, t.pick_root_dir).clicked() {
-                                    let mut dlg = rfd::FileDialog::new();
-                                    if view.root.is_dir() {
-                                        dlg = dlg.set_directory(&view.root);
-                                    }
-                                    if let Some(dir) = dlg.pick_folder() {
-                                        view.root = dir;
-                                        dirty = true;
-                                    }
-                                }
-                            });
-                            ui.end_row();
-
-                            // 数据目录：📁 对话框选择；「默认」= 留空，使用数据库默认目录
-                            widgets::field_label(ui, t.data_dir);
-                            if self.data_dir_buf.0 != id {
-                                self.data_dir_buf = (
-                                    id.clone(),
-                                    view.data_dir.to_string_lossy().to_string(),
-                                );
-                            }
-                            let shown = if self.data_dir_buf.1.is_empty() {
-                                t.default_data.to_string()
-                            } else {
-                                self.data_dir_buf.1.clone()
-                            };
-                            widgets::path_row(ui, &shown, |ui| {
-                                if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
-                                    open_root = true;
-                                }
-                                if widgets::icon_button(ui, t.reset_default, t.reset_hint).clicked() {
-                                    view.data_dir = std::path::PathBuf::new();
-                                    self.data_dir_buf.1 = String::new();
-                                    dirty = true;
-                                }
-                                if widgets::icon_button(ui, t.pick_data_dir, t.pick_data_dir).clicked() {
-                                    let start = if self.data_dir_buf.1.is_empty() {
-                                        view.root.clone()
-                                    } else {
-                                        std::path::PathBuf::from(&self.data_dir_buf.1)
-                                    };
-                                    let mut dlg = rfd::FileDialog::new();
-                                    if start.is_dir() {
-                                        dlg = dlg.set_directory(start);
-                                    }
-                                    if let Some(dir) = dlg.pick_folder() {
-                                        view.data_dir = dir.clone();
-                                        self.data_dir_buf.1 = dir.to_string_lossy().to_string();
-                                        dirty = true;
-                                    }
-                                }
-                            });
-                            ui.end_row();
-
-                            // 端口 + 占用提示
-                            widgets::field_label(ui, t.f_port);
-                            ui.horizontal(|ui| {
-                                if ui
-                                    .add_sized(
-                                        egui::vec2(96.0, theme::CTRL_H),
-                                        egui::DragValue::new(&mut view.port)
-                                            .range(1..=65535)
-                                            .speed(1.0),
-                                    )
-                                    .changed()
-                                {
-                                    view.port_is_custom = true;
-                                    dirty = true;
-                                }
-                                let used = port_used;
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(if used {
-                                            t.port_used
-                                        } else {
-                                            t.port_free
-                                        })
-                                        .size(theme::FS_SMALL)
-                                        .color(if used { theme::DANGER } else { theme::OK }),
-                                    ),
-                                );
-                            });
-                            ui.end_row();
-
-                            // 用户
-                            widgets::field_label(ui, t.f_user);
-                            dirty |= ui
-                                .add_sized(
-                                    egui::vec2(180.0, theme::CTRL_H),
-                                    egui::TextEdit::singleline(&mut view.user),
-                                )
-                                .changed();
-                            ui.end_row();
-
-                            // 密码
-                            widgets::field_label(ui, t.f_password);
-                            let show_pw = self.show_password;
-                            ui.horizontal(|ui| {
-                                let pw = view.password.get_or_insert_with(String::new);
-                                dirty |= ui
-                                    .add_sized(
-                                        egui::vec2(180.0, theme::CTRL_H),
-                                        egui::TextEdit::singleline(pw).password(!show_pw),
-                                    )
-                                    .changed();
-                                if widgets::icon_button(
-                                    ui,
-                                    if show_pw { "🙈" } else { "👁" },
-                                    if show_pw { t.hide_pw } else { t.show_pw },
-                                )
-                                .clicked()
-                                {
-                                    toggle_password = true;
-                                }
-                            });
-                            ui.end_row();
-
-                            // 启动项
-                            widgets::field_label(ui, t.f_autostart);
-                            dirty |= ui
-                                .checkbox(&mut view.auto_start, t.f_autostart_hint)
-                                .changed();
-                            ui.end_row();
-                        });
-                });
-            });
-
-            // ---------- 底部操作条 ----------
-            ui.add_space(theme::MD);
-            widgets::action_row(ui, |ui| {
-                let can_start =
-                    !busy && matches!(state, RunState::Stopped | RunState::Error(_));
-                let can_stop = matches!(state, RunState::Running);
-                if ui
-                    .add_enabled(can_start, widgets::primary_button(t.start))
-                    .clicked()
-                {
-                    action = Some(Command::Start { id: id.clone() });
-                }
-                if ui
-                    .add_enabled(can_stop, widgets::danger_button(t.stop))
-                    .clicked()
-                {
-                    action = Some(Command::Stop { id: id.clone() });
-                }
-                if ui
-                    .add_enabled(!busy, widgets::secondary_button(t.restart))
-                    .clicked()
-                {
-                    action = Some(Command::Restart { id: id.clone() });
-                }
+                config_form(
+                    &id,
+                    &mut cols[0],
+                    &mut draft,
+                    port_used,
+                    &mut show_pw,
+                    &mut open_root,
+                );
+                super::yaml_preview::show(
+                    &mut cols[1],
+                    &yaml,
+                    t.yaml_preview,
+                    &status,
+                    valid,
+                    &mut wrap,
+                    &mut copy_yaml,
+                );
             });
         });
 
-        if toggle_password {
-            self.show_password = !self.show_password;
-        }
+        self.show_password = show_pw;
+        self.yaml_wrap = wrap;
+        self.config_drafts.insert(id.clone(), draft);
+
         if open_root {
-            open_dir(&root);
+            open_dir(&root_to_open);
         }
-        if let Some(cmd) = action {
-            let _ = self.engine.cmd_tx.send(cmd);
+        if copy_yaml {
+            ui.ctx().copy_text(yaml);
+            self.toast = Some(crate::state::Toast::new(
+                crate::state::ToastLevel::Success,
+                t.copied,
+            ));
         }
-        if dirty {
-            if let Some(v) = self.views.get(&id) {
-                let _ = self.engine.cmd_tx.send(Command::UpdateInstance {
-                    instance: v.config.clone(),
-                });
-            }
-            self.mark_save();
+        match action {
+            Some(ConfigAction::Save) => self.save_config_draft(&id),
+            Some(ConfigAction::Cancel) => self.cancel_config_draft(&id),
+            Some(ConfigAction::Reset) => self.reset_config_draft(&id),
+            None => {}
         }
     }
 }
 
+fn config_form(
+    id: &str,
+    ui: &mut egui::Ui,
+    draft: &mut ConfigDraft,
+    port_used: bool,
+    show_pw: &mut bool,
+    open_root: &mut bool,
+) {
+    let t = i18n::t();
 
+    card(ui, t.group_basic, |ui| {
+        egui::Grid::new(format!("config-basic-{id}"))
+            .num_columns(2)
+            .spacing([theme::MD, theme::SM])
+            .show(ui, |ui| {
+                widgets::field_label(ui, t.f_name);
+                let mut name_changed = false;
+                widgets::editable_scope(ui, |ui| {
+                    name_changed = ui
+                        .add_sized(
+                            egui::vec2(ui.available_width(), theme::CTRL_H),
+                            egui::TextEdit::singleline(&mut draft.editing.name).frame(true),
+                        )
+                        .changed();
+                });
+                if name_changed {
+                    draft.touch();
+                }
+                ui.end_row();
+
+                widgets::field_label(ui, "类型");
+                let mut kind = draft.editing.kind;
+                let mut picked_kind = None;
+                widgets::editable_scope(ui, |ui| {
+                    egui::ComboBox::from_id_salt(format!("config-kind-{id}"))
+                        .selected_text(kind.label())
+                        .width(180.0)
+                        .show_ui(ui, |ui| {
+                            for k in [DbKind::MySql, DbKind::Postgres] {
+                                if ui.selectable_value(&mut kind, k, k.label()).changed() {
+                                    picked_kind = Some(k);
+                                }
+                            }
+                        });
+                });
+                if let Some(k) = picked_kind {
+                    let old_default_user = ConfigDraft::default_user(draft.editing.kind);
+                    if !draft.editing.port_is_custom {
+                        draft.editing.port = k.default_port();
+                    }
+                    draft.editing.kind = k;
+                    if draft.editing.user == old_default_user {
+                        draft.editing.user = ConfigDraft::default_user(k).to_string();
+                    }
+                    draft.touch();
+                }
+                ui.end_row();
+            });
+    });
+
+    card(ui, t.group_paths, |ui| {
+        egui::Grid::new(format!("config-paths-{id}"))
+            .num_columns(2)
+            .spacing([theme::MD, theme::SM])
+            .show(ui, |ui| {
+                widgets::field_label(ui, t.f_root);
+                let root_text = draft.editing.root.to_string_lossy().to_string();
+                widgets::path_row(ui, &root_text, |ui| {
+                    if widgets::icon_button(ui, t.pick_root_dir, t.pick_root_dir).clicked() {
+                        let mut dlg = rfd::FileDialog::new();
+                        if draft.editing.root.is_dir() {
+                            dlg = dlg.set_directory(&draft.editing.root);
+                        }
+                        if let Some(dir) = dlg.pick_folder() {
+                            draft.editing.root = dir;
+                            draft.touch();
+                        }
+                    }
+                    if widgets::icon_button(ui, t.copy, t.copy_path).clicked() {
+                        ui.ctx().copy_text(root_text.clone());
+                    }
+                    if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
+                        *open_root = true;
+                    }
+                });
+                ui.end_row();
+
+                widgets::field_label(ui, t.data_dir);
+                let shown = if draft.data_dir_input.is_empty() {
+                    t.default_data.to_string()
+                } else {
+                    draft.data_dir_input.clone()
+                };
+                widgets::path_row(ui, &shown, |ui| {
+                    if widgets::icon_button(ui, t.pick_data_dir, t.pick_data_dir).clicked() {
+                        let start = if draft.data_dir_input.is_empty() {
+                            draft.editing.root.clone()
+                        } else {
+                            std::path::PathBuf::from(&draft.data_dir_input)
+                        };
+                        let mut dlg = rfd::FileDialog::new();
+                        if start.is_dir() {
+                            dlg = dlg.set_directory(start);
+                        }
+                        if let Some(dir) = dlg.pick_folder() {
+                            draft.editing.data_dir = dir.clone();
+                            draft.data_dir_input = dir.to_string_lossy().to_string();
+                            draft.touch();
+                        }
+                    }
+                    if widgets::icon_button(ui, t.reset_default, t.reset_hint).clicked() {
+                        draft.editing.data_dir = std::path::PathBuf::new();
+                        draft.data_dir_input.clear();
+                        draft.touch();
+                    }
+                    if widgets::icon_button(ui, t.open, t.open_dir).clicked() {
+                        *open_root = true;
+                    }
+                });
+                ui.end_row();
+            });
+    });
+
+    card(ui, t.group_connection, |ui| {
+        egui::Grid::new(format!("config-conn-{id}"))
+            .num_columns(2)
+            .spacing([theme::MD, theme::SM])
+            .show(ui, |ui| {
+                widgets::field_label(ui, t.f_port);
+                ui.horizontal(|ui| {
+                    let mut port_changed = false;
+                    widgets::editable_scope(ui, |ui| {
+                        port_changed = ui
+                            .add_sized(
+                                egui::vec2(96.0, theme::CTRL_H),
+                                egui::DragValue::new(&mut draft.editing.port)
+                                    .range(1..=65535)
+                                    .speed(1.0),
+                            )
+                            .changed();
+                    });
+                    if port_changed {
+                        draft.editing.port_is_custom = true;
+                        draft.touch();
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(if port_used {
+                                t.port_used
+                            } else {
+                                t.port_free
+                            })
+                            .size(theme::FS_SMALL)
+                            .color(if port_used { theme::DANGER } else { theme::OK }),
+                        ),
+                    );
+                });
+                ui.end_row();
+
+                widgets::field_label(ui, t.f_user);
+                let mut user_changed = false;
+                widgets::editable_scope(ui, |ui| {
+                    user_changed = ui
+                        .add_sized(
+                            egui::vec2(180.0, theme::CTRL_H),
+                            egui::TextEdit::singleline(&mut draft.editing.user).frame(true),
+                        )
+                        .changed();
+                });
+                if user_changed {
+                    draft.touch();
+                }
+                ui.end_row();
+
+                widgets::field_label(ui, t.f_password);
+                let mut pw = draft.editing.password.clone().unwrap_or_default();
+                ui.horizontal(|ui| {
+                    let mut pw_changed = false;
+                    widgets::editable_scope(ui, |ui| {
+                        pw_changed = ui
+                            .add_sized(
+                                egui::vec2(180.0, theme::CTRL_H),
+                                egui::TextEdit::singleline(&mut pw)
+                                    .password(!*show_pw)
+                                    .frame(true),
+                            )
+                            .changed();
+                    });
+                    if pw_changed {
+                        draft.editing.password = Some(pw);
+                        draft.touch();
+                    }
+                    if widgets::icon_button(
+                        ui,
+                        if *show_pw { "🙈" } else { "👁" },
+                        if *show_pw { t.hide_pw } else { t.show_pw },
+                    )
+                    .clicked()
+                    {
+                        *show_pw = !*show_pw;
+                    }
+                });
+                ui.end_row();
+            });
+    });
+
+    card(ui, t.group_startup, |ui| {
+        if ui
+            .checkbox(&mut draft.editing.auto_start, t.f_autostart_hint)
+            .changed()
+        {
+            draft.touch();
+        }
+    });
+}
+
+fn card<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) {
+    egui::Frame::new()
+        .fill(theme::BG_CARD)
+        .stroke(egui::Stroke::new(1.0_f32, theme::BORDER))
+        .corner_radius(egui::CornerRadius::same(theme::RADIUS_CARD))
+        .inner_margin(egui::Margin::symmetric(theme::MD as i8, theme::SM as i8))
+        .show(ui, |ui| {
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(title)
+                        .size(theme::FS_BODY)
+                        .strong()
+                        .color(theme::TEXT_PRIMARY),
+                ),
+            );
+            ui.add_space(theme::SM);
+            body(ui);
+        });
+    ui.add_space(theme::SM);
+}

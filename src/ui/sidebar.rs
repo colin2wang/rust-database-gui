@@ -168,10 +168,12 @@ impl DbConsoleApp {
         if let Some(id) = to_delete {
             let _ = self.engine.cmd_tx.send(Command::RemoveInstance { id: id.clone() });
             self.views.remove(&id);
+            self.config_drafts.remove(&id);
+            self.yaml_preview_cache = None;
             if self.selected.as_deref() == Some(id.as_str()) {
                 self.selected = self.views.keys().next().cloned();
             }
-            self.mark_save();
+            self.save_config();
             self.toast = Some(crate::state::Toast::new(
                 ToastLevel::Success,
                 t.deleted_toast,

@@ -2,7 +2,7 @@ use eframe::egui;
 
 use crate::app::DbConsoleApp;
 use crate::model::{Command, DetectTarget};
-use crate::state::Draft;
+use crate::state::{AppMode, Draft};
 use crate::theme;
 use super::widgets;
 
@@ -41,6 +41,32 @@ impl DbConsoleApp {
                 ),
             );
             hint.on_hover_text(t.safety_hint);
+
+            // 配置 / 运行页签：左侧实例列表在两种模式下共享。
+            let any_dirty = self.any_dirty_draft();
+            ui.add_space(theme::LG);
+            if ui
+                .add(widgets::mode_tab(t.tab_config, self.mode == AppMode::Config))
+                .clicked()
+            {
+                self.mode = AppMode::Config;
+            }
+            if ui
+                .add(widgets::mode_tab(t.tab_run, self.mode == AppMode::Run))
+                .clicked()
+            {
+                self.mode = AppMode::Run;
+            }
+            if any_dirty {
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new("●")
+                            .size(theme::FS_SMALL)
+                            .color(theme::WARN),
+                    ),
+                )
+                .on_hover_text(t.unsaved);
+            }
 
             widgets::action_row(ui, |ui| {
                 if ui.add(widgets::primary_button(t.add_instance)).clicked() {

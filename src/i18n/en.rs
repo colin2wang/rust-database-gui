@@ -27,7 +27,6 @@ pub const S: Strings = Strings {
     no_match: "No matching instances",
     deleted_toast: "Instance deleted",
     // Detail
-    overview: "Overview",
     select_first: "Add or select an instance on the left first",
     more: "More ▾",
     unsaved: "Unsaved",
@@ -40,7 +39,6 @@ pub const S: Strings = Strings {
     f_port: "Port",
     f_user: "User",
     f_password: "Password (optional)",
-    f_autostart: "Start automatically with the app",
     f_autostart_hint: "Start automatically with the app",
     hide_pw: "Hide password",
     show_pw: "Show password",
@@ -86,4 +84,20 @@ pub const S: Strings = Strings {
     // Hints
     export_none: "Nothing to export",
     copied: "Copied to clipboard",
+    // Config / Run split
+    tab_config: "Config",
+    tab_run: "Run",
+    config_editor: "Instance config",
+    run_status: "Run status",
+    restore_defaults: "Restore defaults",
+    config_saved: "Configuration saved",
+    unsaved_run_hint: "You have unsaved config changes. The running instance still uses saved parameters.",
+    group_basic: "Basic information",
+    group_paths: "Directories",
+    group_connection: "Connection & security",
+    group_startup: "Startup behavior",
+    yaml_preview: "YML preview · read-only",
+    yaml_valid: "Valid",
+    yaml_invalid: "Invalid",
+    wrap_lines: "Wrap",
 };
