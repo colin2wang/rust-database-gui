@@ -6,7 +6,7 @@ use super::{open_dir, widgets};
 use crate::app::DbConsoleApp;
 use crate::config;
 use crate::i18n;
-use crate::model::DbKind;
+use crate::model::{Command, DbKind, DetectTarget};
 use crate::state::ConfigDraft;
 use crate::theme;
 
@@ -15,6 +15,8 @@ enum ConfigAction {
     Save,
     Cancel,
     Reset,
+    Prepare,
+    Detect,
 }
 
 impl DbConsoleApp {
@@ -35,6 +37,7 @@ impl DbConsoleApp {
         let Some(saved) = self.views.get(&id).map(|v| v.config.clone()) else {
             return;
         };
+        let busy = self.views.get(&id).is_some_and(|v| v.state.busy());
 
         let mut draft = self
             .config_drafts
@@ -59,6 +62,16 @@ impl DbConsoleApp {
 
         widgets::section(ui, t.config_editor, |ui| {
             widgets::action_row(ui, |ui| {
+                if ui.add(widgets::secondary_button(t.re_detect)).clicked() {
+                    action = Some(ConfigAction::Detect);
+                }
+                if ui
+                    .add_enabled(!busy, widgets::secondary_button(t.initialize))
+                    .clicked()
+                {
+                    action = Some(ConfigAction::Prepare);
+                }
+                ui.add_space(theme::LG);
                 if draft.dirty {
                     ui.add_space(theme::SM);
                     ui.add(
@@ -124,6 +137,15 @@ impl DbConsoleApp {
             Some(ConfigAction::Save) => self.save_config_draft(&id),
             Some(ConfigAction::Cancel) => self.cancel_config_draft(&id),
             Some(ConfigAction::Reset) => self.reset_config_draft(&id),
+            Some(ConfigAction::Prepare) => {
+                let _ = self.engine.cmd_tx.send(Command::Prepare { id: id.clone() });
+            }
+            Some(ConfigAction::Detect) => {
+                let _ = self.engine.cmd_tx.send(Command::Detect {
+                    target: DetectTarget::Instance(id.clone()),
+                    root: root_to_open.clone(),
+                });
+            }
             None => {}
         }
     }

@@ -28,7 +28,6 @@ pub const S: Strings = Strings {
     deleted_toast: "Instance deleted",
     // Detail
     select_first: "Add or select an instance on the left first",
-    more: "More ▾",
     unsaved: "Unsaved",
     conn_addr: "Address",
     data_dir: "Data directory",

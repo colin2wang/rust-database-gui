@@ -40,6 +40,8 @@ pub struct DbConsoleApp {
     port_probe: Option<(Instant, u16, bool)>,
     /// 退出前仍有数据库运行时显示关闭进度对话框。
     pub(crate) shutdown: Option<ShutdownState>,
+    /// configs/instances 目录上次观察到的签名；变化即热重载。
+    disk_signature: Option<u64>,
 }
 
 impl DbConsoleApp {
@@ -70,11 +72,12 @@ impl DbConsoleApp {
             show_password: false,
             mode: AppMode::Config,
             config_drafts: BTreeMap::new(),
-            yaml_wrap: true,
+            yaml_wrap: false,
             yaml_preview_cache: None,
             logo,
             port_probe: None,
             shutdown: None,
+            disk_signature: config::instances_signature(),
         };
         if !fonts_ok {
             app.toast = Some(Toast::new(
@@ -221,6 +224,77 @@ impl DbConsoleApp {
         used
     }
 
+    /// 磁盘配置变化后重载：更新已存实例、新增实例、移除已消失的实例。
+    /// 存在未保存草稿的实例跳过覆盖，避免外部改动冲掉用户正在编辑的内容。
+    pub(crate) fn reload_from_disk(&mut self) {
+        let instances = match config::load() {
+            Ok(list) => list,
+            Err(e) => {
+                self.toast = Some(Toast::new(ToastLevel::Error, e.to_string()));
+                return;
+            }
+        };
+        let mut on_disk = std::collections::HashSet::new();
+        for inst in instances {
+            on_disk.insert(inst.id.clone());
+            match self.views.get_mut(&inst.id) {
+                Some(view) => {
+                    if self
+                        .config_drafts
+                        .get(&inst.id)
+                        .map(|d| d.dirty)
+                        .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    if view.config != inst {
+                        self.config_drafts.remove(&inst.id);
+                        view.config = inst.clone();
+                        let _ = self
+                            .engine
+                            .cmd_tx
+                            .send(Command::UpdateInstance { instance: inst });
+                    }
+                }
+                None => {
+                    let _ = self
+                        .engine
+                        .cmd_tx
+                        .send(Command::UpdateInstance { instance: inst.clone() });
+                    self.views.insert(inst.id.clone(), InstanceView::new(inst));
+                }
+            }
+        }
+        // 移除磁盘上已消失且未在运行的实例；运行中的保留，等停止后再清。
+        let removed: Vec<String> = self
+            .views
+            .iter()
+            .filter(|(id, v)| {
+                !on_disk.contains(*id)
+                    && !v.state.busy()
+                    && !matches!(v.state, RunState::Running)
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in &removed {
+            self.views.remove(id);
+            self.config_drafts.remove(id);
+            let _ = self
+                .engine
+                .cmd_tx
+                .send(Command::RemoveInstance { id: id.clone() });
+        }
+        if self
+            .selected
+            .as_ref()
+            .map(|s| !self.views.contains_key(s))
+            .unwrap_or(false)
+        {
+            self.selected = self.views.keys().next().cloned();
+        }
+        self.yaml_preview_cache = None;
+    }
+
     /// 立即持久化当前已确认实例配置。结构操作（添加/删除）与退出时调用。
     pub(crate) fn save_config(&mut self) {
         let instances: Vec<Instance> =
@@ -228,6 +302,8 @@ impl DbConsoleApp {
         if let Err(e) = config::save(&instances) {
             self.toast = Some(Toast::new(ToastLevel::Error, i18n::save_fail(&e.to_string())));
         }
+        // 落盘后刷新签名，避免自己的写入被当作外部修改触发重载。
+        self.disk_signature = config::instances_signature();
     }
 
     /// 提交指定实例的配置草稿：写回运行视图、同步引擎并落盘。
@@ -290,7 +366,7 @@ impl DbConsoleApp {
                 return text.clone();
             }
         }
-        let text = config::to_yaml(&draft.editing)
+        let text = config::instance_to_yaml(&draft.editing)
             .unwrap_or_else(|e| format!("# YML 序列化失败: {e}\n"));
         self.yaml_preview_cache = Some((id.to_string(), draft.revision, text.clone()));
         text
@@ -367,6 +443,13 @@ impl DbConsoleApp {
 
 impl eframe::App for DbConsoleApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // 定期醒来轮询 configs/*.yml 的外部修改（手动编辑热重载）。
+        ctx.request_repaint_after(Duration::from_secs(2));
+        if config::instances_signature() != self.disk_signature {
+            self.disk_signature = config::instances_signature();
+            self.reload_from_disk();
+        }
+
         let mut got = false;
         let mut count = 0;
         // 单帧最多处理 200 条事件，剩余留到下一帧，避免高频日志卡帧。

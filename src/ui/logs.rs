@@ -137,7 +137,8 @@ impl DbConsoleApp {
                                             .size(theme::FS_SMALL)
                                             .color(color),
                                     )
-                                    .truncate(),
+                                    .truncate()
+                                    .selectable(true),
                                 );
                             }
                         });

@@ -48,6 +48,17 @@ struct Managed {
     alive: Arc<AtomicBool>,
 }
 
+/// 子进程自然退出后 supervisor 只上报状态，不清 running 条目；
+/// 用 alive 标记识别残留并在下次操作前清掉，避免「启动」被静默忽略。
+fn prune_stale(running: &mut HashMap<String, Managed>, id: &str) -> bool {
+    if running.get(id).is_some_and(|m| !m.alive.load(Ordering::SeqCst)) {
+        running.remove(id);
+        true
+    } else {
+        false
+    }
+}
+
 async fn command_loop(
     instances: Vec<Instance>,
     mut cmd_rx: UnboundedReceiver<Command>,
@@ -92,10 +103,24 @@ async fn command_loop(
                 }
             }
             Command::Start { id } => {
+                if prune_stale(&mut running, &id) {
+                    let _ = evt_tx.send(Event::Log {
+                        id: id.clone(),
+                        line: LogLine::system("[WARN] 检测到残留运行记录，已清理"),
+                    });
+                }
                 if running.contains_key(&id) {
+                    let _ = evt_tx.send(Event::Log {
+                        id: id.clone(),
+                        line: LogLine::system("[WARN] 实例已在运行，忽略重复启动"),
+                    });
                     continue;
                 }
                 let Some(inst) = table.get(&id).cloned() else {
+                    let _ = evt_tx.send(Event::Log {
+                        id: id.clone(),
+                        line: LogLine::system("[ERROR] 引擎配置中不存在该实例，请保存配置或重启程序"),
+                    });
                     continue;
                 };
                 let _ = evt_tx.send(Event::State {
@@ -121,6 +146,7 @@ async fn command_loop(
                 }
             }
             Command::Stop { id } => {
+                prune_stale(&mut running, &id);
                 if !running.contains_key(&id) {
                     let _ = evt_tx.send(Event::State {
                         id,
@@ -144,6 +170,7 @@ async fn command_loop(
                 }
             }
             Command::Restart { id } => {
+                prune_stale(&mut running, &id);
                 if running.contains_key(&id) {
                     if let Err(e) = stop_async(&id, &table, &mut running, evt_tx.clone()).await {
                         let _ = evt_tx.send(Event::Log {

@@ -149,11 +149,53 @@ pub fn run_version(program: &Path) -> Result<String> {
     let stdout = decode_output(&out.stdout);
     let stderr = decode_output(&out.stderr);
     let s = if stdout.trim().is_empty() { stderr } else { stdout };
-    Ok(s.lines()
-        .next()
-        .unwrap_or("unknown")
-        .trim()
-        .to_string())
+    let line = s.lines().next().unwrap_or("unknown").trim();
+    Ok(clean_version(line).unwrap_or_else(|| line.to_string()))
+}
+
+/// 从 `--version` 首行提取纯版本号，去掉 Windows 上 exe 全路径等前缀。
+/// MySQL: `D:\...\mysqld.exe  Ver 8.0.44 for Win64 on x86_64 (...)` -> `8.0.44`
+/// PG:    `postgres (PostgreSQL) 16.3` -> `16.3`
+fn clean_version(line: &str) -> Option<String> {
+    let lower = line.to_ascii_lowercase();
+    if let Some(pos) = lower.find(" ver ") {
+        if let Some(v) = first_version(&line[pos + 5..]) {
+            return Some(v);
+        }
+    }
+    let tail = lower
+        .rfind(".exe")
+        .map(|p| &line[p + 4..])
+        .unwrap_or(line);
+    first_version(tail).or_else(|| first_version(line))
+}
+
+fn first_version(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !b[i].is_ascii_digit() {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i + 1 >= b.len() || b[i] != b'.' || !b[i + 1].is_ascii_digit() {
+            continue;
+        }
+        i += 1;
+        while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+            i += 1;
+        }
+        let mut token = &s[start..i];
+        while token.ends_with('.') {
+            token = &token[..token.len() - 1];
+        }
+        return Some(token.to_string());
+    }
+    None
 }
 
 pub fn port_open(port: u16) -> bool {
@@ -181,6 +223,18 @@ mod tests {
     fn config_paths_use_forward_slash() {
         let p = Path::new(r"C:\db test\mysql\bin");
         assert_eq!(path_for_config(p), "C:/db test/mysql/bin");
+    }
+
+    #[test]
+    fn version_output_strips_exe_path() {
+        let mysql = r"D:\Software\Databases\mysql-8.0.44-winx64\bin\mysqld.exe  Ver 8.0.44 for Win64 on x86_64 (MySQL Community Server - GPL)";
+        assert_eq!(clean_version(mysql).as_deref(), Some("8.0.44"));
+        assert_eq!(
+            clean_version("postgres (PostgreSQL) 16.3").as_deref(),
+            Some("16.3")
+        );
+        assert_eq!(clean_version("mysqld.exe Ver 5.7.44-log").as_deref(), Some("5.7.44"));
+        assert_eq!(clean_version("unknown").as_deref(), None);
     }
 
     #[test]

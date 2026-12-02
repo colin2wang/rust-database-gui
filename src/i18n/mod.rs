@@ -209,7 +209,6 @@ pub struct Strings {
     pub deleted_toast: &'static str,
     // 详情
     pub select_first: &'static str,
-    pub more: &'static str,
     pub unsaved: &'static str,
     pub conn_addr: &'static str,
     pub data_dir: &'static str,

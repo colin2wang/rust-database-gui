@@ -28,7 +28,6 @@ pub const S: Strings = Strings {
     deleted_toast: "实例已删除",
     // 详情
     select_first: "请先在左侧添加或选择一个实例",
-    more: "更多 ▾",
     unsaved: "未保存",
     conn_addr: "连接地址",
     data_dir: "数据目录",

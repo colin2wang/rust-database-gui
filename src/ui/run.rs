@@ -4,7 +4,7 @@ use super::{open_dir, shorten, widgets};
 use crate::app::DbConsoleApp;
 use crate::driver;
 use crate::i18n;
-use crate::model::{Command, DetectTarget, RunState};
+use crate::model::{Command, RunState};
 use crate::theme;
 
 impl DbConsoleApp {
@@ -144,23 +144,9 @@ impl DbConsoleApp {
 
             ui.add_space(theme::MD);
             widgets::action_row(ui, |ui| {
-                ui.menu_button(t.more, |ui| {
-                    if ui.add_enabled(!busy, egui::Button::new(t.initialize)).clicked() {
-                        action = Some(Command::Prepare { id: id.clone() });
-                        ui.close_menu();
-                    }
-                    if ui.button(t.re_detect).clicked() {
-                        action = Some(Command::Detect {
-                            target: DetectTarget::Instance(id.clone()),
-                            root: root.clone(),
-                        });
-                        ui.close_menu();
-                    }
-                    if ui.button(t.open_dir).clicked() {
-                        open_root = true;
-                        ui.close_menu();
-                    }
-                });
+                if ui.add(widgets::secondary_button(t.open_dir)).clicked() {
+                    open_root = true;
+                }
                 if ui
                     .add_enabled(!busy, widgets::secondary_button(t.restart))
                     .clicked()

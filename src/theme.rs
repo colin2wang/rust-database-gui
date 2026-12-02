@@ -61,6 +61,10 @@ pub fn apply_theme(ctx: &egui::Context, _kind: ThemeKind) -> bool {
 
     style.spacing.item_spacing = egui::vec2(8.0, 8.0);
     style.spacing.button_padding = egui::vec2(12.0, 5.0);
+    // egui 默认允许选中 Label 文字，侧栏条目/页签里的标签会把点击变成拖选文字，
+    // 抢掉外层可点击区域的响应。全局关闭，只读文本区按需显式开启。
+    style.interaction.selectable_labels = false;
+    style.interaction.multi_widget_text_select = false;
     ctx.set_style(style);
 
     setup_fonts(ctx)

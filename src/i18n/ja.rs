@@ -28,7 +28,6 @@ pub const S: Strings = Strings {
     deleted_toast: "インスタンスを削除しました",
     // 詳細
     select_first: "先に左側でインスタンスを追加または選択してください",
-    more: "その他 ▾",
     unsaved: "未保存",
     conn_addr: "接続アドレス",
     data_dir: "データディレクトリ",
