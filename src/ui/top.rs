@@ -1,10 +1,10 @@
 use eframe::egui;
 
+use super::widgets;
 use crate::app::DbConsoleApp;
 use crate::model::{Command, DetectTarget};
 use crate::state::{AppMode, Draft};
 use crate::theme;
-use super::widgets;
 
 impl DbConsoleApp {
     /// 固定 48px 顶栏：品牌 + 版本 + 安全提示 tooltip + 右侧全局动作。
@@ -16,37 +16,34 @@ impl DbConsoleApp {
             }
             ui.add_space(theme::SM);
             // 标题固定英文，不随语言切换
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(t.app_title)
-                        .size(theme::FS_H1)
-                        .strong()
-                        .color(theme::TEXT_PRIMARY),
-                ),
-            );
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new("v0.1")
-                        .size(theme::FS_SMALL)
-                        .color(theme::TEXT_MUTED),
-                ),
-            );
+            ui.add(egui::Label::new(
+                egui::RichText::new(t.app_title)
+                    .size(theme::FS_H1)
+                    .strong()
+                    .color(theme::TEXT_PRIMARY),
+            ));
+            ui.add(egui::Label::new(
+                egui::RichText::new("v0.1")
+                    .size(theme::FS_SMALL)
+                    .color(theme::TEXT_MUTED),
+            ));
 
             // 安全提示收进一个 ⓘ 的 tooltip，不做胶囊、不单独占一行
-            let hint = ui.add(
-                egui::Label::new(
-                    egui::RichText::new("ⓘ")
-                        .size(theme::FS_SMALL)
-                        .color(theme::TEXT_MUTED),
-                ),
-            );
+            let hint = ui.add(egui::Label::new(
+                egui::RichText::new("ⓘ")
+                    .size(theme::FS_SMALL)
+                    .color(theme::TEXT_MUTED),
+            ));
             hint.on_hover_text(t.safety_hint);
 
             // 配置 / 运行页签：左侧实例列表在两种模式下共享。
             let any_dirty = self.any_dirty_draft();
             ui.add_space(theme::LG);
             if ui
-                .add(widgets::mode_tab(t.tab_config, self.mode == AppMode::Config))
+                .add(widgets::mode_tab(
+                    t.tab_config,
+                    self.mode == AppMode::Config,
+                ))
                 .clicked()
             {
                 self.mode = AppMode::Config;
@@ -58,13 +55,11 @@ impl DbConsoleApp {
                 self.mode = AppMode::Run;
             }
             if any_dirty {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new("●")
-                            .size(theme::FS_SMALL)
-                            .color(theme::WARN),
-                    ),
-                )
+                ui.add(egui::Label::new(
+                    egui::RichText::new("●")
+                        .size(theme::FS_SMALL)
+                        .color(theme::WARN),
+                ))
                 .on_hover_text(t.unsaved);
             }
 
@@ -80,12 +75,12 @@ impl DbConsoleApp {
                     .selected_text(crate::i18n::lang_name(current))
                     .width(100.0)
                     .show_ui(ui, |ui| {
-                        for l in [crate::i18n::Lang::Zh, crate::i18n::Lang::En, crate::i18n::Lang::Ja] {
-                            ui.selectable_value(
-                                &mut selected,
-                                l,
-                                crate::i18n::lang_name(l),
-                            );
+                        for l in [
+                            crate::i18n::Lang::Zh,
+                            crate::i18n::Lang::En,
+                            crate::i18n::Lang::Ja,
+                        ] {
+                            ui.selectable_value(&mut selected, l, crate::i18n::lang_name(l));
                         }
                     });
                 if selected != current {
@@ -120,16 +115,20 @@ impl DbConsoleApp {
             )
             .show(ctx, |ui| {
                 let mut d = std::mem::take(&mut self.draft);
-                let step = if d.kind.is_some() { 3 } else if !d.id.is_empty() { 2 } else { 1 };
+                let step = if d.kind.is_some() {
+                    3
+                } else if !d.id.is_empty() {
+                    2
+                } else {
+                    1
+                };
 
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(t.add_instance_title)
-                            .size(theme::FS_H1)
-                            .strong()
-                            .color(theme::TEXT_PRIMARY),
-                    ),
-                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(t.add_instance_title)
+                        .size(theme::FS_H1)
+                        .strong()
+                        .color(theme::TEXT_PRIMARY),
+                ));
                 ui.add_space(theme::LG);
                 step_indicator(ui, step);
                 ui.add_space(theme::XL);
@@ -150,13 +149,13 @@ impl DbConsoleApp {
                             };
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new(shown)
-                                        .size(theme::FS_SMALL)
-                                        .color(if d.root.trim().is_empty() {
+                                    egui::RichText::new(shown).size(theme::FS_SMALL).color(
+                                        if d.root.trim().is_empty() {
                                             theme::TEXT_MUTED
                                         } else {
                                             theme::TEXT_PRIMARY
-                                        }),
+                                        },
+                                    ),
                                 )
                                 .truncate(),
                             );
@@ -173,25 +172,22 @@ impl DbConsoleApp {
                                 }
                             }
                         });
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui
-                                    .add_enabled(
-                                        !d.root.trim().is_empty(),
-                                        widgets::primary_button(t.detect_btn),
-                                    )
-                                    .clicked()
-                                {
-                                    d.id = uuid::Uuid::new_v4().simple().to_string();
-                                    d.error = None;
-                                    let _ = self.engine.cmd_tx.send(Command::Detect {
-                                        target: DetectTarget::Draft(d.id.clone()),
-                                        root: std::path::PathBuf::from(&d.root),
-                                    });
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .add_enabled(
+                                    !d.root.trim().is_empty(),
+                                    widgets::primary_button(t.detect_btn),
+                                )
+                                .clicked()
+                            {
+                                d.id = uuid::Uuid::new_v4().simple().to_string();
+                                d.error = None;
+                                let _ = self.engine.cmd_tx.send(Command::Detect {
+                                    target: DetectTarget::Draft(d.id.clone()),
+                                    root: std::path::PathBuf::from(&d.root),
+                                });
+                            }
+                        });
                     }
                     2 => {
                         ui.horizontal(|ui| {
@@ -223,7 +219,9 @@ impl DbConsoleApp {
                         widgets::kind_text(ui, kind);
                         ui.add(egui::Label::new(
                             egui::RichText::new(
-                                d.version.clone().unwrap_or_else(|| t.version_unknown.into()),
+                                d.version
+                                    .clone()
+                                    .unwrap_or_else(|| t.version_unknown.into()),
                             )
                             .size(theme::FS_BODY)
                             .color(theme::TEXT_PRIMARY),
@@ -259,17 +257,14 @@ impl DbConsoleApp {
                                 );
                                 ui.end_row();
                             });
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                if ui.add(widgets::primary_button(t.add_instance)).clicked() {
-                                    add_clicked = true;
-                                }
-                                if ui.add(widgets::ghost_button(t.cancel)).clicked() {
-                                    cancel_clicked = true;
-                                }
-                            },
-                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.add(widgets::primary_button(t.add_instance)).clicked() {
+                                add_clicked = true;
+                            }
+                            if ui.add(widgets::ghost_button(t.cancel)).clicked() {
+                                cancel_clicked = true;
+                            }
+                        });
                     }
                 }
                 if add_clicked {
@@ -293,10 +288,8 @@ impl DbConsoleApp {
 fn step_indicator(ui: &mut egui::Ui, step: u8) {
     let t = crate::i18n::t();
     let labels = [t.step_select, t.step_detect, t.step_confirm];
-    let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(ui.available_width(), 28.0),
-        egui::Sense::hover(),
-    );
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
     let painter = ui.painter();
     let n = labels.len();
     let seg = rect.width() / n as f32;
@@ -309,7 +302,14 @@ fn step_indicator(ui: &mut egui::Ui, step: u8) {
             let prev_cx = cx - seg;
             painter.line_segment(
                 [egui::pos2(prev_cx + 8.0, cy), egui::pos2(cx - 8.0, cy)],
-                egui::Stroke::new(2.0_f32, if (i as u8) <= step { theme::ACCENT } else { theme::BORDER }),
+                egui::Stroke::new(
+                    2.0_f32,
+                    if (i as u8) <= step {
+                        theme::ACCENT
+                    } else {
+                        theme::BORDER
+                    },
+                ),
             );
         }
         if done {
@@ -322,7 +322,11 @@ fn step_indicator(ui: &mut egui::Ui, step: u8) {
             egui::Align2::CENTER_TOP,
             *label,
             egui::FontId::new(theme::FS_SMALL, egui::FontFamily::Proportional),
-            if done { theme::TEXT_PRIMARY } else { theme::TEXT_MUTED },
+            if done {
+                theme::TEXT_PRIMARY
+            } else {
+                theme::TEXT_MUTED
+            },
         );
     }
 }

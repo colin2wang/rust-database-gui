@@ -4,8 +4,8 @@ mod run;
 mod sidebar;
 mod toast;
 mod top;
-mod yaml_preview;
 pub(crate) mod widgets;
+mod yaml_preview;
 
 use std::path::Path;
 
@@ -74,41 +74,40 @@ impl DbConsoleApp {
             .filter(|(id, _)| {
                 self.views
                     .get(id)
-                    .map_or(true, |v| matches!(v.state, RunState::Stopped))
+                    .is_none_or(|v| matches!(v.state, RunState::Stopped))
             })
             .count();
         let total = state.instances.len();
 
-        egui::Modal::new(egui::Id::new("shutdown-progress"))
-            .show(ctx, |ui| {
-                ui.set_min_width(340.0);
-                ui.heading(t.closing_title);
-                ui.add_space(theme::SM);
-                ui.label(t.closing_hint);
-                ui.add_space(theme::SM);
-                ui.label(format!("{}: {}/{}", t.closing_progress, closed, total));
-                ui.add_space(theme::SM);
-                for (id, name) in &state.instances {
-                    let status = match self.views.get(id) {
-                        None => t.closing_stopped,
-                        Some(v) => match &v.state {
-                            RunState::Stopped => t.closing_stopped,
-                            RunState::Error(_) => t.closing_failed,
-                            _ => t.closing_stopping,
-                        },
-                    };
-                    ui.horizontal(|ui| {
-                        ui.label(name);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(status);
-                        });
+        egui::Modal::new(egui::Id::new("shutdown-progress")).show(ctx, |ui| {
+            ui.set_min_width(340.0);
+            ui.heading(t.closing_title);
+            ui.add_space(theme::SM);
+            ui.label(t.closing_hint);
+            ui.add_space(theme::SM);
+            ui.label(format!("{}: {}/{}", t.closing_progress, closed, total));
+            ui.add_space(theme::SM);
+            for (id, name) in &state.instances {
+                let status = match self.views.get(id) {
+                    None => t.closing_stopped,
+                    Some(v) => match &v.state {
+                        RunState::Stopped => t.closing_stopped,
+                        RunState::Error(_) => t.closing_failed,
+                        _ => t.closing_stopping,
+                    },
+                };
+                ui.horizontal(|ui| {
+                    ui.label(name);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(status);
                     });
-                }
-                ui.add_space(theme::SM);
-                if state.done {
-                    ui.label(t.closing_done);
-                }
-            });
+                });
+            }
+            ui.add_space(theme::SM);
+            if state.done {
+                ui.label(t.closing_done);
+            }
+        });
     }
 }
 

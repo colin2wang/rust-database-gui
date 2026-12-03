@@ -10,8 +10,8 @@ use crate::engine::EngineHandle;
 use crate::i18n;
 use crate::model::{Command, DetectTarget, Event, Instance, LogLine, RunState};
 use crate::state::{
-    apply_detected_to_draft, AppMode, ConfigDraft, Draft, InstanceView, ShutdownState, Toast,
-    ToastLevel,
+    AppMode, ConfigDraft, Draft, InstanceView, ShutdownState, Toast, ToastLevel,
+    apply_detected_to_draft,
 };
 use crate::theme::{self, ThemeKind};
 use crate::ui;
@@ -42,6 +42,9 @@ pub struct DbConsoleApp {
     pub(crate) shutdown: Option<ShutdownState>,
     /// configs/instances 目录上次观察到的签名；变化即热重载。
     disk_signature: Option<u64>,
+    /// 启动或热重载时的配置读取错误。错误存在期间禁止自动保存，
+    /// 避免无效配置导致应用退出时覆盖或删除原文件。
+    config_load_error: Option<String>,
 }
 
 impl DbConsoleApp {
@@ -49,6 +52,7 @@ impl DbConsoleApp {
         cc: &eframe::CreationContext<'_>,
         engine: EngineHandle,
         instances: Vec<Instance>,
+        startup_error: Option<String>,
     ) -> Self {
         // apply_theme 内部会调用 setup_fonts，返回值表示中文字体是否就绪
         let fonts_ok = theme::apply_theme(&cc.egui_ctx, ThemeKind::Light);
@@ -56,7 +60,9 @@ impl DbConsoleApp {
         let mut views = BTreeMap::new();
         for inst in instances {
             if inst.auto_start {
-                let _ = engine.cmd_tx.send(Command::Start { id: inst.id.clone() });
+                let _ = engine.cmd_tx.send(Command::Start {
+                    id: inst.id.clone(),
+                });
             }
             views.insert(inst.id.clone(), InstanceView::new(inst));
         }
@@ -78,12 +84,15 @@ impl DbConsoleApp {
             port_probe: None,
             shutdown: None,
             disk_signature: config::instances_signature(),
+            config_load_error: startup_error.clone(),
         };
-        if !fonts_ok {
+        if let Some(error) = startup_error {
             app.toast = Some(Toast::new(
-                ToastLevel::Warn,
-                i18n::t().font_missing,
+                ToastLevel::Error,
+                format!("配置读取失败，已禁用保存以保护原文件：{error}"),
             ));
+        } else if !fonts_ok {
+            app.toast = Some(Toast::new(ToastLevel::Warn, i18n::t().font_missing));
         }
         app
     }
@@ -168,7 +177,11 @@ impl DbConsoleApp {
         if d.root.trim().is_empty() {
             return d;
         }
-        let port_base = if d.port == 0 { kind.default_port() } else { d.port };
+        let port_base = if d.port == 0 {
+            kind.default_port()
+        } else {
+            d.port
+        };
         let taken: Vec<Instance> = self.views.values().map(|v| v.config.clone()).collect();
         let (port, adjusted) = ui::adjust_port(&taken, port_base);
         let id = if d.id.is_empty() {
@@ -194,18 +207,16 @@ impl DbConsoleApp {
             auto_start: false,
             port_is_custom: false,
         };
-        let _ = self
-            .engine
-            .cmd_tx
-            .send(Command::UpdateInstance { instance: instance.clone() });
+        let _ = self.engine.cmd_tx.send(Command::UpdateInstance {
+            instance: instance.clone(),
+        });
         self.views.insert(id.clone(), InstanceView::new(instance));
         self.selected = Some(id.clone());
         self.config_drafts.remove(&id);
         self.yaml_preview_cache = None;
         self.save_config();
         if adjusted {
-            self.toast =
-                Some(Toast::new(ToastLevel::Info, i18n::port_adjust(port)));
+            self.toast = Some(Toast::new(ToastLevel::Info, i18n::port_adjust(port)));
         }
         self.show_add = false;
         Draft::default()
@@ -214,10 +225,11 @@ impl DbConsoleApp {
     /// 端口占用探测（带 2 秒缓存）。port_open 是阻塞 TCP 连接，
     /// 配置页每帧调用会卡住 UI 线程，必须走缓存。
     pub(crate) fn probe_port(&mut self, port: u16) -> bool {
-        if let Some((t, p, used)) = self.port_probe {
-            if p == port && t.elapsed() < PORT_PROBE_INTERVAL {
+        match self.port_probe {
+            Some((t, p, used)) if p == port && t.elapsed() < PORT_PROBE_INTERVAL => {
                 return used;
             }
+            _ => {}
         }
         let used = crate::driver::port_open(port);
         self.port_probe = Some((Instant::now(), port, used));
@@ -228,9 +240,14 @@ impl DbConsoleApp {
     /// 存在未保存草稿的实例跳过覆盖，避免外部改动冲掉用户正在编辑的内容。
     pub(crate) fn reload_from_disk(&mut self) {
         let instances = match config::load() {
-            Ok(list) => list,
+            Ok(list) => {
+                self.config_load_error = None;
+                list
+            }
             Err(e) => {
-                self.toast = Some(Toast::new(ToastLevel::Error, e.to_string()));
+                let message = e.to_string();
+                self.config_load_error = Some(message.clone());
+                self.toast = Some(Toast::new(ToastLevel::Error, message));
                 return;
             }
         };
@@ -257,10 +274,9 @@ impl DbConsoleApp {
                     }
                 }
                 None => {
-                    let _ = self
-                        .engine
-                        .cmd_tx
-                        .send(Command::UpdateInstance { instance: inst.clone() });
+                    let _ = self.engine.cmd_tx.send(Command::UpdateInstance {
+                        instance: inst.clone(),
+                    });
                     self.views.insert(inst.id.clone(), InstanceView::new(inst));
                 }
             }
@@ -270,9 +286,7 @@ impl DbConsoleApp {
             .views
             .iter()
             .filter(|(id, v)| {
-                !on_disk.contains(*id)
-                    && !v.state.busy()
-                    && !matches!(v.state, RunState::Running)
+                !on_disk.contains(*id) && !v.state.busy() && !matches!(v.state, RunState::Running)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -297,10 +311,19 @@ impl DbConsoleApp {
 
     /// 立即持久化当前已确认实例配置。结构操作（添加/删除）与退出时调用。
     pub(crate) fn save_config(&mut self) {
-        let instances: Vec<Instance> =
-            self.views.values().map(|v| v.config.clone()).collect();
+        if let Some(error) = &self.config_load_error {
+            self.toast = Some(Toast::new(
+                ToastLevel::Error,
+                format!("配置读取失败，已禁用保存以保护原文件：{error}"),
+            ));
+            return;
+        }
+        let instances: Vec<Instance> = self.views.values().map(|v| v.config.clone()).collect();
         if let Err(e) = config::save(&instances) {
-            self.toast = Some(Toast::new(ToastLevel::Error, i18n::save_fail(&e.to_string())));
+            self.toast = Some(Toast::new(
+                ToastLevel::Error,
+                i18n::save_fail(&e.to_string()),
+            ));
         }
         // 落盘后刷新签名，避免自己的写入被当作外部修改触发重载。
         self.disk_signature = config::instances_signature();
@@ -309,7 +332,9 @@ impl DbConsoleApp {
     /// 提交指定实例的配置草稿：写回运行视图、同步引擎并落盘。
     pub(crate) fn save_config_draft(&mut self, id: &str) {
         let saved = {
-            let Some(draft) = self.config_drafts.get_mut(id) else { return };
+            let Some(draft) = self.config_drafts.get_mut(id) else {
+                return;
+            };
             debug_assert_eq!(draft.id, id);
             if !draft.dirty {
                 return;
@@ -325,10 +350,7 @@ impl DbConsoleApp {
             .cmd_tx
             .send(Command::UpdateInstance { instance: saved });
         self.save_config();
-        self.toast = Some(Toast::new(
-            ToastLevel::Success,
-            i18n::t().config_saved,
-        ));
+        self.toast = Some(Toast::new(ToastLevel::Success, i18n::t().config_saved));
     }
 
     pub(crate) fn cancel_config_draft(&mut self, id: &str) {
@@ -349,10 +371,7 @@ impl DbConsoleApp {
     }
 
     pub(crate) fn has_dirty_draft(&self, id: &str) -> bool {
-        self.config_drafts
-            .get(id)
-            .map(|d| d.dirty)
-            .unwrap_or(false)
+        self.config_drafts.get(id).map(|d| d.dirty).unwrap_or(false)
     }
 
     pub(crate) fn any_dirty_draft(&self) -> bool {
@@ -361,10 +380,11 @@ impl DbConsoleApp {
 
     /// 根据草稿版本缓存 YML 文本，避免每帧重复序列化。
     pub(crate) fn yaml_preview(&mut self, id: &str, draft: &ConfigDraft) -> String {
-        if let Some((cached_id, revision, text)) = &self.yaml_preview_cache {
-            if cached_id == id && *revision == draft.revision {
+        match &self.yaml_preview_cache {
+            Some((cached_id, revision, text)) if cached_id == id && *revision == draft.revision => {
                 return text.clone();
             }
+            _ => {}
         }
         let text = config::instance_to_yaml(&draft.editing)
             .unwrap_or_else(|e| format!("# YML 序列化失败: {e}\n"));

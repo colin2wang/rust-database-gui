@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::model::{DbKind, Instance};
 
 use super::{
-    bin, decode_output, effective_data_dir, hide_console, logs_dir, port_open, run_version,
-    DbDriver, SpawnSpec,
+    DbDriver, SpawnSpec, bin, decode_output, effective_data_dir, hide_console, logs_dir, port_open,
+    run_version,
 };
 
 pub struct PostgresDriver;
@@ -40,7 +40,11 @@ impl DbDriver for PostgresDriver {
     fn effective_data_dir(&self, inst: &Instance) -> PathBuf {
         // PGDATA 环境变量优先于实例配置；相对路径按实例根目录解析。
         if let Some(p) = pgdata_env() {
-            return if p.is_absolute() { p } else { inst.root.join(p) };
+            return if p.is_absolute() {
+                p
+            } else {
+                inst.root.join(p)
+            };
         }
         if inst.data_dir.as_os_str().is_empty() {
             self.default_data_dir(&inst.root)
@@ -50,12 +54,16 @@ impl DbDriver for PostgresDriver {
     }
 
     fn detect(&self, root: &Path) -> Result<Option<String>> {
-        let initdb = root
-            .join("bin")
-            .join(if cfg!(windows) { "initdb.exe" } else { "initdb" });
-        let postgres = root
-            .join("bin")
-            .join(if cfg!(windows) { "postgres.exe" } else { "postgres" });
+        let initdb = root.join("bin").join(if cfg!(windows) {
+            "initdb.exe"
+        } else {
+            "initdb"
+        });
+        let postgres = root.join("bin").join(if cfg!(windows) {
+            "postgres.exe"
+        } else {
+            "postgres"
+        });
         if !initdb.is_file() || !postgres.is_file() {
             bail!("未找到 bin/initdb.exe 或 bin/postgres.exe");
         }
@@ -66,7 +74,10 @@ impl DbDriver for PostgresDriver {
         fs::create_dir_all(logs_dir(inst))?;
         let data = effective_data_dir(inst);
         if pgdata_env().is_some() {
-            emit(format!("使用环境变量 PGDATA 指定的数据目录：{}", data.display()));
+            emit(format!(
+                "使用环境变量 PGDATA 指定的数据目录：{}",
+                data.display()
+            ));
         }
         if data.join("PG_VERSION").is_file() {
             emit("数据目录已存在，跳过 initdb".into());

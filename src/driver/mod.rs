@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 use crate::model::DbKind;
 
@@ -148,7 +148,11 @@ pub fn run_version(program: &Path) -> Result<String> {
     let out = cmd.output()?;
     let stdout = decode_output(&out.stdout);
     let stderr = decode_output(&out.stderr);
-    let s = if stdout.trim().is_empty() { stderr } else { stdout };
+    let s = if stdout.trim().is_empty() {
+        stderr
+    } else {
+        stdout
+    };
     let line = s.lines().next().unwrap_or("unknown").trim();
     Ok(clean_version(line).unwrap_or_else(|| line.to_string()))
 }
@@ -158,15 +162,13 @@ pub fn run_version(program: &Path) -> Result<String> {
 /// PG:    `postgres (PostgreSQL) 16.3` -> `16.3`
 fn clean_version(line: &str) -> Option<String> {
     let lower = line.to_ascii_lowercase();
-    if let Some(pos) = lower.find(" ver ") {
-        if let Some(v) = first_version(&line[pos + 5..]) {
-            return Some(v);
-        }
+    if let Some(v) = lower
+        .find(" ver ")
+        .and_then(|pos| first_version(&line[pos + 5..]))
+    {
+        return Some(v);
     }
-    let tail = lower
-        .rfind(".exe")
-        .map(|p| &line[p + 4..])
-        .unwrap_or(line);
+    let tail = lower.rfind(".exe").map(|p| &line[p + 4..]).unwrap_or(line);
     first_version(tail).or_else(|| first_version(line))
 }
 
@@ -233,7 +235,10 @@ mod tests {
             clean_version("postgres (PostgreSQL) 16.3").as_deref(),
             Some("16.3")
         );
-        assert_eq!(clean_version("mysqld.exe Ver 5.7.44-log").as_deref(), Some("5.7.44"));
+        assert_eq!(
+            clean_version("mysqld.exe Ver 5.7.44-log").as_deref(),
+            Some("5.7.44")
+        );
         assert_eq!(clean_version("unknown").as_deref(), None);
     }
 

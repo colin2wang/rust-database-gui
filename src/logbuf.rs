@@ -23,6 +23,9 @@ impl LogBuffer {
     }
 
     pub fn push(&mut self, line: LogLine) {
+        if self.cap == 0 {
+            return;
+        }
         if self.lines.len() >= self.cap {
             self.lines.pop_front();
         }

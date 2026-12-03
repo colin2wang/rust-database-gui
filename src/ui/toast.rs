@@ -13,9 +13,8 @@ impl DbConsoleApp {
             if t.expired(TOAST_TTL) {
                 return None; // 由 update() 统一清理，这里只不绘制
             }
-            let r = 1.0
-                - (t.born.elapsed().as_secs_f32() / TOAST_TTL.as_secs_f32())
-                    .clamp(0.0, 1.0);
+            let r =
+                1.0 - (t.born.elapsed().as_secs_f32() / TOAST_TTL.as_secs_f32()).clamp(0.0, 1.0);
             Some((t.level, t.text.clone(), r))
         }) else {
             return;
@@ -23,7 +22,10 @@ impl DbConsoleApp {
         let color = theme::toast_color(level);
 
         egui::Area::new(egui::Id::new("toast-stack"))
-            .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, theme::APP_BAR_H + 12.0))
+            .anchor(
+                egui::Align2::RIGHT_TOP,
+                egui::vec2(-16.0, theme::APP_BAR_H + 12.0),
+            )
             .show(ctx, |ui| {
                 egui::Frame::new()
                     .fill(theme::BG_CARD)
@@ -33,11 +35,7 @@ impl DbConsoleApp {
                     .show(ui, |ui| {
                         ui.set_width(320.0);
                         ui.horizontal(|ui| {
-                            ui.painter().circle_filled(
-                                ui.cursor().center(),
-                                4.0,
-                                color,
-                            );
+                            ui.painter().circle_filled(ui.cursor().center(), 4.0, color);
                             ui.add_space(theme::SM);
                             ui.add(
                                 egui::Label::new(

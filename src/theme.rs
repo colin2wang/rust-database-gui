@@ -3,24 +3,24 @@ use eframe::egui;
 use crate::model::RunState;
 
 // ---------- 底色 ----------
-pub const BG_APP: egui::Color32      = egui::Color32::from_rgb(0xF5, 0xF7, 0xFA);
-pub const BG_SIDEBAR: egui::Color32  = egui::Color32::from_rgb(0xF0, 0xF3, 0xF7);
-pub const BG_CARD: egui::Color32     = egui::Color32::from_rgb(0xFF, 0xFF, 0xFF);
+pub const BG_APP: egui::Color32 = egui::Color32::from_rgb(0xF5, 0xF7, 0xFA);
+pub const BG_SIDEBAR: egui::Color32 = egui::Color32::from_rgb(0xF0, 0xF3, 0xF7);
+pub const BG_CARD: egui::Color32 = egui::Color32::from_rgb(0xFF, 0xFF, 0xFF);
 pub const BG_TERMINAL: egui::Color32 = egui::Color32::from_rgb(0xF8, 0xFA, 0xFC);
-pub const BG_HOVER: egui::Color32    = egui::Color32::from_rgb(0xE9, 0xEE, 0xF4);
+pub const BG_HOVER: egui::Color32 = egui::Color32::from_rgb(0xE9, 0xEE, 0xF4);
 
 // ---------- 描边 / 文字 ----------
-pub const BORDER: egui::Color32        = egui::Color32::from_rgb(0xDC, 0xE2, 0xEA);
-pub const TEXT_PRIMARY: egui::Color32  = egui::Color32::from_rgb(0x1F, 0x29, 0x33);
-pub const TEXT_MUTED: egui::Color32    = egui::Color32::from_rgb(0x66, 0x73, 0x7F);
+pub const BORDER: egui::Color32 = egui::Color32::from_rgb(0xDC, 0xE2, 0xEA);
+pub const TEXT_PRIMARY: egui::Color32 = egui::Color32::from_rgb(0x1F, 0x29, 0x33);
+pub const TEXT_MUTED: egui::Color32 = egui::Color32::from_rgb(0x66, 0x73, 0x7F);
 
 // ---------- 语义色（白底上必须加深） ----------
-pub const ACCENT: egui::Color32      = egui::Color32::from_rgb(0x25, 0x63, 0xEB);
+pub const ACCENT: egui::Color32 = egui::Color32::from_rgb(0x25, 0x63, 0xEB);
 pub const ACCENT_SOFT: egui::Color32 = egui::Color32::from_rgb(0xE8, 0xF0, 0xFE);
-pub const OK: egui::Color32          = egui::Color32::from_rgb(0x15, 0x80, 0x3D);
-pub const WARN: egui::Color32        = egui::Color32::from_rgb(0xB4, 0x53, 0x09);
-pub const DANGER: egui::Color32      = egui::Color32::from_rgb(0xDC, 0x26, 0x26);
-pub const INFO: egui::Color32        = egui::Color32::from_rgb(0x03, 0x69, 0xA1);
+pub const OK: egui::Color32 = egui::Color32::from_rgb(0x15, 0x80, 0x3D);
+pub const WARN: egui::Color32 = egui::Color32::from_rgb(0xB4, 0x53, 0x09);
+pub const DANGER: egui::Color32 = egui::Color32::from_rgb(0xDC, 0x26, 0x26);
+pub const INFO: egui::Color32 = egui::Color32::from_rgb(0x03, 0x69, 0xA1);
 
 // ---------- 尺寸 / 字号（保持不变） ----------
 pub const FS_BODY: f32 = 13.0;
@@ -102,10 +102,12 @@ pub fn setup_fonts(ctx: &egui::Context) -> bool {
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/System/Library/Fonts/PingFang.ttc",
     ];
-    let found = candidates.iter().find_map(|p| {
-        std::fs::read(p).ok().map(|b| (format!("cjk-{p}"), b))
-    });
-    let Some((name, bytes)) = found else { return false };
+    let found = candidates
+        .iter()
+        .find_map(|p| std::fs::read(p).ok().map(|b| (format!("cjk-{p}"), b)));
+    let Some((name, bytes)) = found else {
+        return false;
+    };
     let mut fonts = egui::FontDefinitions::default();
     fonts
         .font_data

@@ -15,7 +15,10 @@ mod theme;
 mod ui;
 
 fn main() -> eframe::Result<()> {
-    let instances = config::load().unwrap_or_default();
+    let (instances, startup_error) = match config::load() {
+        Ok(instances) => (instances, None),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
     let engine = engine::spawn_engine(instances.clone());
 
     let mut viewport = egui::ViewportBuilder::default()
@@ -34,7 +37,10 @@ fn main() -> eframe::Result<()> {
         "Multi-DB Startup Console",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(app::DbConsoleApp::new(cc, engine, instances)) as Box<dyn eframe::App>)
+            Ok(
+                Box::new(app::DbConsoleApp::new(cc, engine, instances, startup_error))
+                    as Box<dyn eframe::App>,
+            )
         }),
     )
 }

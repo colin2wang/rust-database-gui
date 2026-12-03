@@ -2,9 +2,9 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc as std_mpsc;
-use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -46,12 +46,18 @@ pub fn spawn_engine(instances: Vec<Instance>) -> EngineHandle {
 struct Managed {
     cancel: CancellationToken,
     alive: Arc<AtomicBool>,
+    /// 实际启动进程时使用的配置快照。运行中修改端口、密码或用户后，
+    /// 停止命令仍必须使用这份配置，否则可能连接不到原进程。
+    instance: Instance,
 }
 
 /// 子进程自然退出后 supervisor 只上报状态，不清 running 条目；
 /// 用 alive 标记识别残留并在下次操作前清掉，避免「启动」被静默忽略。
 fn prune_stale(running: &mut HashMap<String, Managed>, id: &str) -> bool {
-    if running.get(id).is_some_and(|m| !m.alive.load(Ordering::SeqCst)) {
+    if running
+        .get(id)
+        .is_some_and(|m| !m.alive.load(Ordering::SeqCst))
+    {
         running.remove(id);
         true
     } else {
@@ -65,40 +71,49 @@ async fn command_loop(
     evt_tx: UnboundedSender<Event>,
     done_tx: std_mpsc::SyncSender<()>,
 ) {
-    let mut table: HashMap<String, Instance> = instances
-        .into_iter()
-        .map(|i| (i.id.clone(), i))
-        .collect();
+    let mut table: HashMap<String, Instance> =
+        instances.into_iter().map(|i| (i.id.clone(), i)).collect();
     let mut running: HashMap<String, Managed> = HashMap::new();
 
     while let Some(cmd) = cmd_rx.recv().await {
         match cmd {
             Command::Detect { target, root } => {
-                let result = auto_detect(&root);
+                // 版本探测会启动外部命令并等待其输出，放入阻塞线程池，
+                // 避免卡住命令循环中的 Stop / ShutdownAll。
+                let result = tokio::task::spawn_blocking(move || auto_detect(&root)).await;
                 let event = match result {
-                    Ok((kind, version)) => Event::Detected {
+                    Ok(Ok((kind, version))) => Event::Detected {
                         target,
                         kind: Some(kind),
                         version,
                         error: None,
                     },
-                    Err(e) => Event::Detected {
+                    Ok(Err(e)) => Event::Detected {
                         target,
                         kind: None,
                         version: None,
                         error: Some(e.to_string()),
+                    },
+                    Err(e) => Event::Detected {
+                        target,
+                        kind: None,
+                        version: None,
+                        error: Some(format!("识别任务异常终止：{e}")),
                     },
                 };
                 let _ = evt_tx.send(event);
             }
             Command::Prepare { id } => {
                 if let Some(inst) = table.get(&id).cloned() {
-                    if let Err(e) = prepare_async(inst, evt_tx.clone()).await {
-                        let _ = evt_tx.send(Event::State {
-                            id,
-                            state: RunState::Error(e.to_string()),
-                            detail: None,
-                        });
+                    match prepare_async(inst, evt_tx.clone()).await {
+                        Ok(()) => {}
+                        Err(e) => {
+                            let _ = evt_tx.send(Event::State {
+                                id,
+                                state: RunState::Error(e.to_string()),
+                                detail: None,
+                            });
+                        }
                     }
                 }
             }
@@ -119,7 +134,9 @@ async fn command_loop(
                 let Some(inst) = table.get(&id).cloned() else {
                     let _ = evt_tx.send(Event::Log {
                         id: id.clone(),
-                        line: LogLine::system("[ERROR] 引擎配置中不存在该实例，请保存配置或重启程序"),
+                        line: LogLine::system(
+                            "[ERROR] 引擎配置中不存在该实例，请保存配置或重启程序",
+                        ),
                     });
                     continue;
                 };
@@ -172,11 +189,14 @@ async fn command_loop(
             Command::Restart { id } => {
                 prune_stale(&mut running, &id);
                 if running.contains_key(&id) {
-                    if let Err(e) = stop_async(&id, &table, &mut running, evt_tx.clone()).await {
-                        let _ = evt_tx.send(Event::Log {
-                            id: id.clone(),
-                            line: LogLine::system(format!("[WARN] 重启前停止失败：{e}")),
-                        });
+                    match stop_async(&id, &table, &mut running, evt_tx.clone()).await {
+                        Ok(()) => {}
+                        Err(e) => {
+                            let _ = evt_tx.send(Event::Log {
+                                id: id.clone(),
+                                line: LogLine::system(format!("[WARN] 重启前停止失败：{e}")),
+                            });
+                        }
                     }
                 }
                 let Some(inst) = table.get(&id).cloned() else {
@@ -208,7 +228,10 @@ async fn command_loop(
                 table.insert(instance.id.clone(), instance);
             }
             Command::RemoveInstance { id } => {
-                // 运行中的实例先优雅停止，再从 table 移除，避免残留可误启动的条目。
+                // 运行中的实例先停止，再从 table 移除，避免残留可误启动的条目。
+                // 已自然退出的陈旧记录必须先清理，不能再执行停止命令，
+                // 否则可能误停占用同一端口的其他数据库进程。
+                prune_stale(&mut running, &id);
                 if running.contains_key(&id) {
                     let _ = stop_async(&id, &table, &mut running, evt_tx.clone()).await;
                 }
@@ -217,6 +240,10 @@ async fn command_loop(
             Command::ShutdownAll => {
                 let ids: Vec<String> = running.keys().cloned().collect();
                 for id in ids {
+                    prune_stale(&mut running, &id);
+                    if !running.contains_key(&id) {
+                        continue;
+                    }
                     let _ = evt_tx.send(Event::State {
                         id: id.clone(),
                         state: RunState::Stopping,
@@ -283,9 +310,9 @@ async fn start_async(
         cmd.creation_flags(0x0800_0000 | 0x0000_0200);
     }
 
-    let mut child = cmd.spawn().with_context(|| {
-        format!("启动 {} 失败：{}", inst.name, spec.program.display())
-    })?;
+    let mut child = cmd
+        .spawn()
+        .with_context(|| format!("启动 {} 失败：{}", inst.name, spec.program.display()))?;
     let stdout = child.stdout.take().context("stdout 未接管")?;
     let stderr = child.stderr.take().context("stderr 未接管")?;
 
@@ -338,7 +365,14 @@ async fn start_async(
         alive2.store(false, Ordering::SeqCst);
     });
 
-    running.insert(inst.id.clone(), Managed { cancel, alive });
+    running.insert(
+        inst.id.clone(),
+        Managed {
+            cancel,
+            alive,
+            instance: inst,
+        },
+    );
     Ok(())
 }
 
@@ -404,67 +438,105 @@ fn guess_level(s: &str) -> LogLevel {
 
 async fn stop_async(
     id: &str,
-    table: &HashMap<String, Instance>,
+    _table: &HashMap<String, Instance>,
     running: &mut HashMap<String, Managed>,
     tx: UnboundedSender<Event>,
 ) -> Result<()> {
-    let Some(inst) = table.get(id) else {
+    let Some(managed) = running.get(id) else {
         return Ok(());
     };
-    let d = driver_for(inst.kind);
-    // 先 clone 令牌，结束对 running 的不可变借用，后面才能 remove。
-    let (cancel, alive) = match running.get(id) {
-        Some(m) => (m.cancel.clone(), m.alive.clone()),
-        None => return Ok(()),
-    };
+    if !managed.alive.load(Ordering::SeqCst) {
+        running.remove(id);
+        return Ok(());
+    }
 
-    if let Some(spec) = d.stop_spec(inst)? {
-        let mut cmd = tokio::process::Command::new(&spec.program);
-        cmd.args(&spec.args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
-            cmd.creation_flags(0x0800_0000 | 0x0000_0200);
+    // 必须使用实际启动时的配置快照。table 中保存的是最新编辑值，
+    // 用户可能在运行期间修改端口、用户名或密码。
+    let inst = managed.instance.clone();
+    let cancel = managed.cancel.clone();
+    let alive = managed.alive.clone();
+    let d = driver_for(inst.kind);
+    let mut graceful_error = None;
+    let mut force_immediately = false;
+
+    match d.stop_spec(&inst) {
+        Ok(Some(spec)) => {
+            let mut cmd = tokio::process::Command::new(&spec.program);
+            cmd.args(&spec.args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            if let Some(cwd) = &spec.cwd {
+                cmd.current_dir(cwd);
+            }
+            for (k, v) in &spec.env {
+                cmd.env(k, v);
+            }
+            #[cfg(windows)]
+            {
+                // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+                cmd.creation_flags(0x0800_0000 | 0x0000_0200);
+            }
+
+            match tokio::time::timeout(Duration::from_secs(10), cmd.output()).await {
+                Ok(Ok(out)) => {
+                    let stdout = decode_output(&out.stdout);
+                    let stderr = decode_output(&out.stderr);
+                    for line in stdout.lines().chain(stderr.lines()) {
+                        let _ = tx.send(Event::Log {
+                            id: id.to_string(),
+                            line: LogLine::system(line.to_string()),
+                        });
+                    }
+                    if !out.status.success() {
+                        graceful_error = Some(anyhow::anyhow!(
+                            "优雅停止命令返回 {:?}，进程可能仍在运行",
+                            out.status.code()
+                        ));
+                    }
+                }
+                Ok(Err(e)) => graceful_error = Some(e.into()),
+                Err(_) => graceful_error = Some(anyhow::anyhow!("优雅停止命令超时")),
+            }
         }
-        let out = tokio::time::timeout(Duration::from_secs(10), cmd.output())
-            .await
-            .context("优雅停止命令超时")??;
-        let stdout = decode_output(&out.stdout);
-        let stderr = decode_output(&out.stderr);
-        for line in stdout.lines().chain(stderr.lines()) {
-            let _ = tx.send(Event::Log {
-                id: id.to_string(),
-                line: LogLine::system(line.to_string()),
-            });
+        Ok(None) => {
+            // 驱动没有独立停止客户端时，直接请求 supervisor 终止子进程。
+            force_immediately = true;
         }
-        if !out.status.success() {
-            anyhow::bail!(
-                "优雅停止命令返回 {:?}，进程可能仍在运行；可重试或查看日志",
-                out.status.code()
-            );
-        }
+        Err(e) => graceful_error = Some(e),
+    }
+
+    if let Some(error) = &graceful_error {
+        let _ = tx.send(Event::Log {
+            id: id.to_string(),
+            line: LogLine::system(format!("[WARN] 优雅停止失败：{error}")),
+        });
     }
 
     // 等待 supervisor 观察到子进程真正退出（最多 10s），超时才 kill 兜底。
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while alive.load(Ordering::SeqCst) && tokio::time::Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(200)).await;
+    if !force_immediately {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while alive.load(Ordering::SeqCst) && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
     if alive.load(Ordering::SeqCst) {
         cancel.cancel();
         let _ = tx.send(Event::Log {
             id: id.to_string(),
-            line: LogLine::system("优雅停止超时，执行强制终止"),
+            line: LogLine::system("优雅停止未完成，执行强制终止"),
         });
         let kill_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         while alive.load(Ordering::SeqCst) && tokio::time::Instant::now() < kill_deadline {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
+
+    let still_alive = alive.load(Ordering::SeqCst);
     running.remove(id);
     // Stopped 由 supervisor 上报，不在此重复发状态。
+    if still_alive {
+        anyhow::bail!("强制终止后进程仍未退出，请检查任务管理器");
+    }
     Ok(())
 }

@@ -5,19 +5,13 @@ use crate::theme;
 
 /// 极轻的分区：加粗小标题 + 一条 1px 细线 + 内容。
 /// 无背景、无圆角、无描边、不强制高度 —— 空内容时不会变成「空盒子」。
-pub fn section<R>(
-    ui: &mut egui::Ui,
-    title: &str,
-    body: impl FnOnce(&mut egui::Ui) -> R,
-) -> R {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(title)
-                .size(theme::FS_BODY)
-                .strong()
-                .color(theme::TEXT_PRIMARY),
-        ),
-    );
+pub fn section<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.add(egui::Label::new(
+        egui::RichText::new(title)
+            .size(theme::FS_BODY)
+            .strong()
+            .color(theme::TEXT_PRIMARY),
+    ));
     ui.add_space(6.0);
     let y = ui.cursor().min.y;
     let r = ui.available_rect_before_wrap();
@@ -56,13 +50,11 @@ pub fn path_field<R>(
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.allocate_ui(egui::vec2(label_width, theme::CTRL_H), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(label)
-                                .size(theme::FS_SMALL)
-                                .color(theme::TEXT_MUTED),
-                        ),
-                    );
+                    ui.add(egui::Label::new(
+                        egui::RichText::new(label)
+                            .size(theme::FS_SMALL)
+                            .color(theme::TEXT_MUTED),
+                    ));
                 });
             });
             let width = ui.available_width().max(0.0);
@@ -97,28 +89,23 @@ pub fn label_width(ui: &egui::Ui, text: &str) -> f32 {
 pub fn status_badge(ui: &mut egui::Ui, state: &RunState) {
     let color = theme::state_color(state);
     ui.horizontal(|ui| {
-        let (rect, _) =
-            ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(8.0, 12.0), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), 3.0, color);
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(crate::i18n::state_label(state))
-                    .size(theme::FS_SMALL)
-                    .color(color),
-            ),
-        );
+        ui.add(egui::Label::new(
+            egui::RichText::new(crate::i18n::state_label(state))
+                .size(theme::FS_SMALL)
+                .color(color),
+        ));
     });
 }
 
 /// 类型用普通小字，不再做彩色 capsule。
 pub fn kind_text(ui: &mut egui::Ui, kind: DbKind) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(kind.label())
-                .size(theme::FS_SMALL)
-                .color(theme::TEXT_MUTED),
-        ),
-    );
+    ui.add(egui::Label::new(
+        egui::RichText::new(kind.label())
+            .size(theme::FS_SMALL)
+            .color(theme::TEXT_MUTED),
+    ));
 }
 
 /// 侧栏导航条目：无边框，选中 = 极淡底 + 左侧 3px 主色竖条，hover 有反馈。
@@ -179,14 +166,18 @@ pub fn primary_button(text: &str) -> egui::Button<'_> {
 
 pub fn secondary_button(text: &str) -> egui::Button<'_> {
     egui::Button::new(
-        egui::RichText::new(text).color(theme::TEXT_PRIMARY).size(theme::FS_BODY),
+        egui::RichText::new(text)
+            .color(theme::TEXT_PRIMARY)
+            .size(theme::FS_BODY),
     )
     .min_size(egui::vec2(72.0, theme::CTRL_H))
 }
 
 pub fn danger_button(text: &str) -> egui::Button<'_> {
     egui::Button::new(
-        egui::RichText::new(text).color(theme::DANGER).size(theme::FS_BODY),
+        egui::RichText::new(text)
+            .color(theme::DANGER)
+            .size(theme::FS_BODY),
     )
     .min_size(egui::vec2(72.0, theme::CTRL_H))
 }
@@ -205,7 +196,11 @@ pub fn ghost_button(text: &str) -> egui::Button<'_> {
 pub fn mode_tab(text: &str, active: bool) -> egui::Button<'_> {
     egui::Button::new(
         egui::RichText::new(text)
-            .color(if active { theme::ACCENT } else { theme::TEXT_MUTED })
+            .color(if active {
+                theme::ACCENT
+            } else {
+                theme::TEXT_MUTED
+            })
             .size(theme::FS_BODY)
             .strong(),
     )
@@ -242,13 +237,11 @@ pub fn icon_button(ui: &mut egui::Ui, text: &str, hint: &str) -> egui::Response 
 /// 右对齐 muted 标签（Grid 左列）。
 pub fn field_label(ui: &mut egui::Ui, text: &str) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(text)
-                    .size(theme::FS_SMALL)
-                    .color(theme::TEXT_MUTED),
-            ),
-        );
+        ui.add(egui::Label::new(
+            egui::RichText::new(text)
+                .size(theme::FS_SMALL)
+                .color(theme::TEXT_MUTED),
+        ));
     });
 }
 

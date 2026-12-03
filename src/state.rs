@@ -220,7 +220,11 @@ mod tests {
     #[test]
     fn detected_kind_change_follows_default_port() {
         let mut v = sample(DbKind::MySql, 3306);
-        assert!(apply_detected_to_instance(&mut v, DbKind::Postgres, Some("16.1".into())));
+        assert!(apply_detected_to_instance(
+            &mut v,
+            DbKind::Postgres,
+            Some("16.1".into())
+        ));
         assert_eq!(v.config.port, 5432);
         assert_eq!(v.config.kind, DbKind::Postgres);
         assert_eq!(v.detected_version.as_deref(), Some("16.1"));

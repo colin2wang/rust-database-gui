@@ -1,9 +1,9 @@
 use eframe::egui;
 
+use super::widgets;
 use crate::app::DbConsoleApp;
 use crate::model::LogLevel;
 use crate::theme;
-use super::widgets;
 
 impl DbConsoleApp {
     /// 终端风格分区：分组工具条 + 单列等宽日志行 + 底部状态条。
@@ -13,8 +13,7 @@ impl DbConsoleApp {
         let Some(id) = self.selected.clone() else {
             widgets::section(ui, t.console_log, |ui| {
                 ui.add(egui::Label::new(
-                    egui::RichText::new(t.select_first_log)
-                        .color(theme::TEXT_MUTED),
+                    egui::RichText::new(t.select_first_log).color(theme::TEXT_MUTED),
                 ));
             });
             return;
@@ -48,18 +47,23 @@ impl DbConsoleApp {
                         .selected_text(crate::i18n::level_text(buf.level_min))
                         .width(84.0)
                         .show_ui(ui, |ui| {
-                            for lv in [LogLevel::Raw, LogLevel::Info,
-                                       LogLevel::Warn, LogLevel::Error] {
+                            for lv in [
+                                LogLevel::Raw,
+                                LogLevel::Info,
+                                LogLevel::Warn,
+                                LogLevel::Error,
+                            ] {
                                 ui.selectable_value(
-                                    &mut buf.level_min, lv,
-                                    crate::i18n::level_text(lv).to_owned());
+                                    &mut buf.level_min,
+                                    lv,
+                                    crate::i18n::level_text(lv).to_owned(),
+                                );
                             }
                         });
                     ui.add_space(theme::SM);
                     ui.add_sized(
                         egui::vec2(150.0, theme::CTRL_H),
-                        egui::TextEdit::singleline(&mut buf.filter)
-                            .hint_text(t.filter_hint),
+                        egui::TextEdit::singleline(&mut buf.filter).hint_text(t.filter_hint),
                     );
                 });
             }
@@ -71,14 +75,12 @@ impl DbConsoleApp {
 
             // ---------- 之后全程只读 ----------
             let buf = &self.views[&id].logs;
-            if copy_clicked {
-                if let Some(text) = export_text(buf) {
-                    ui.ctx().copy_text(text);
-                    self.toast = Some(crate::state::Toast::new(
-                        crate::state::ToastLevel::Success,
-                        crate::i18n::t().copied,
-                    ));
-                }
+            if copy_clicked && let Some(text) = export_text(buf) {
+                ui.ctx().copy_text(text);
+                self.toast = Some(crate::state::Toast::new(
+                    crate::state::ToastLevel::Success,
+                    crate::i18n::t().copied,
+                ));
             }
             let idx = buf.visible();
             let total = buf.lines.len();
@@ -116,7 +118,8 @@ impl DbConsoleApp {
                         .stick_to_bottom(auto_scroll)
                         .animated(false)
                         .show_rows(ui, row_h, idx.len(), |ui, range| {
-                            for (n, &i) in idx.iter()
+                            for (n, &i) in idx
+                                .iter()
                                 .skip(range.start)
                                 .take(range.end - range.start)
                                 .enumerate()

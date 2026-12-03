@@ -1,15 +1,15 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 use crate::model::{DbKind, Instance};
 
+use super::{DbDriver, SpawnSpec};
 use super::{
     bin, console_dir, decode_output, hide_console, logs_dir, path_for_config, port_open,
     run_version,
 };
-use super::{DbDriver, SpawnSpec};
 
 pub struct MySqlDriver;
 
@@ -36,9 +36,11 @@ impl DbDriver for MySqlDriver {
     }
 
     fn detect(&self, root: &Path) -> Result<Option<String>> {
-        let exe = root
-            .join("bin")
-            .join(if cfg!(windows) { "mysqld.exe" } else { "mysqld" });
+        let exe = root.join("bin").join(if cfg!(windows) {
+            "mysqld.exe"
+        } else {
+            "mysqld"
+        });
         if !exe.is_file() {
             let name = exe
                 .file_name()
@@ -117,7 +119,10 @@ impl DbDriver for MySqlDriver {
             emit(line.to_string());
         }
         if !out.status.success() {
-            bail!("MySQL 初始化失败，退出码 {:?}；详见上方输出", out.status.code());
+            bail!(
+                "MySQL 初始化失败，退出码 {:?}；详见上方输出",
+                out.status.code()
+            );
         }
         emit("初始化完成".into());
         Ok(())

@@ -29,43 +29,33 @@ pub(super) fn show(
         .inner_margin(egui::Margin::symmetric(theme::MD as i8, theme::SM as i8))
         .show(ui, |ui| {
             widgets::action_row(ui, |ui| {
-                if widgets::icon_button(
-                    ui,
-                    if *wrap { "↩ 换行" } else { "↩ 不换行" },
-                    t.wrap_lines,
-                )
-                .clicked()
+                if widgets::icon_button(ui, if *wrap { "↩ 换行" } else { "↩ 不换行" }, t.wrap_lines)
+                    .clicked()
                 {
                     *wrap = !*wrap;
                 }
                 if widgets::icon_button(ui, t.copy, t.copy).clicked() {
                     *copy_clicked = true;
                 }
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(crate::i18n::yaml_lines(yaml.lines().count()))
-                            .size(theme::FS_SMALL)
-                            .color(theme::TEXT_MUTED),
-                    ),
-                );
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(status)
-                            .size(theme::FS_SMALL)
-                            .strong()
-                            .color(if valid { theme::OK } else { theme::DANGER }),
-                    ),
-                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(crate::i18n::yaml_lines(yaml.lines().count()))
+                        .size(theme::FS_SMALL)
+                        .color(theme::TEXT_MUTED),
+                ));
+                ui.add(egui::Label::new(
+                    egui::RichText::new(status)
+                        .size(theme::FS_SMALL)
+                        .strong()
+                        .color(if valid { theme::OK } else { theme::DANGER }),
+                ));
             });
 
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(title)
-                        .size(theme::FS_BODY)
-                        .strong()
-                        .color(theme::TEXT_PRIMARY),
-                ),
-            );
+            ui.add(egui::Label::new(
+                egui::RichText::new(title)
+                    .size(theme::FS_BODY)
+                    .strong()
+                    .color(theme::TEXT_PRIMARY),
+            ));
             ui.add_space(theme::SM);
 
             let available = ui.available_height().max(160.0);

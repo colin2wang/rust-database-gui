@@ -13,12 +13,9 @@ impl DbConsoleApp {
         let t = i18n::t();
         let Some(id) = self.selected.clone() else {
             widgets::section(ui, t.run_status, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(t.select_first)
-                            .color(theme::TEXT_MUTED),
-                    ),
-                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(t.select_first).color(theme::TEXT_MUTED),
+                ));
             });
             return;
         };
@@ -68,57 +65,47 @@ impl DbConsoleApp {
                         widgets::status_badge(ui, &state);
                         widgets::kind_text(ui, kind);
                         if !version.is_empty() {
-                            ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(version)
-                                        .size(theme::FS_SMALL)
-                                        .color(theme::TEXT_MUTED),
-                                ),
-                            );
+                            ui.add(egui::Label::new(
+                                egui::RichText::new(version)
+                                    .size(theme::FS_SMALL)
+                                    .color(theme::TEXT_MUTED),
+                            ));
                         }
                     });
                     ui.add_space(theme::SM);
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(t.conn_addr)
-                                    .size(theme::FS_SMALL)
-                                    .color(theme::TEXT_MUTED),
-                            ),
-                        );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("127.0.0.1 : {port}"))
-                                    .size(theme::FS_BODY)
-                                    .color(theme::TEXT_PRIMARY),
-                            ),
-                        );
-                        ui.add_space(theme::LG);
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(
-                                    runtime
-                                        .map(|d| i18n::running(d.as_secs()))
-                                        .unwrap_or_else(|| t.not_running.to_string()),
-                                )
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(t.conn_addr)
                                 .size(theme::FS_SMALL)
-                                .color(if runtime.is_some() {
-                                    theme::OK
-                                } else {
-                                    theme::TEXT_MUTED
-                                }),
-                            ),
-                        );
+                                .color(theme::TEXT_MUTED),
+                        ));
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(format!("127.0.0.1 : {port}"))
+                                .size(theme::FS_BODY)
+                                .color(theme::TEXT_PRIMARY),
+                        ));
+                        ui.add_space(theme::LG);
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(
+                                runtime
+                                    .map(|d| i18n::running(d.as_secs()))
+                                    .unwrap_or_else(|| t.not_running.to_string()),
+                            )
+                            .size(theme::FS_SMALL)
+                            .color(if runtime.is_some() {
+                                theme::OK
+                            } else {
+                                theme::TEXT_MUTED
+                            }),
+                        ));
                     });
                     ui.add_space(theme::XS);
                     ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(t.data_dir)
-                                    .size(theme::FS_SMALL)
-                                    .color(theme::TEXT_MUTED),
-                            ),
-                        );
+                        ui.add(egui::Label::new(
+                            egui::RichText::new(t.data_dir)
+                                .size(theme::FS_SMALL)
+                                .color(theme::TEXT_MUTED),
+                        ));
                         ui.add(
                             egui::Label::new(
                                 egui::RichText::new(data_dir.to_string_lossy().to_string())

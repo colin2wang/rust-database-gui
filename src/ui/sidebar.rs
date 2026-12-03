@@ -1,32 +1,28 @@
 use eframe::egui;
 
+use super::widgets;
 use crate::app::DbConsoleApp;
 use crate::model::Command;
 use crate::state::ToastLevel;
 use crate::theme;
-use super::widgets;
 
 impl DbConsoleApp {
     pub fn ui_instances(&mut self, ui: &mut egui::Ui) {
         let t = crate::i18n::t();
         // ---------- 顶部：标题 + 数量 + 搜索 ----------
         ui.horizontal(|ui| {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(t.instances)
-                        .size(theme::FS_H1)
-                        .strong()
-                        .color(theme::TEXT_PRIMARY),
-                ),
-            );
+            ui.add(egui::Label::new(
+                egui::RichText::new(t.instances)
+                    .size(theme::FS_H1)
+                    .strong()
+                    .color(theme::TEXT_PRIMARY),
+            ));
             widgets::action_row(ui, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(crate::i18n::count(self.views.len()))
-                            .size(theme::FS_SMALL)
-                            .color(theme::TEXT_MUTED),
-                    ),
-                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(crate::i18n::count(self.views.len()))
+                        .size(theme::FS_SMALL)
+                        .color(theme::TEXT_MUTED),
+                ));
             });
         });
         ui.add_space(theme::MD);
@@ -55,7 +51,9 @@ impl DbConsoleApp {
             .show(ui, |ui| {
                 let ids: Vec<String> = self.views.keys().cloned().collect();
                 for (idx, id) in ids.iter().enumerate() {
-                    let Some(view) = self.views.get(id) else { continue };
+                    let Some(view) = self.views.get(id) else {
+                        continue;
+                    };
                     let inst = &view.config;
                     if !matches(&inst.name, inst.port, inst.kind.label()) {
                         continue;
@@ -65,49 +63,40 @@ impl DbConsoleApp {
                     let selected = self.selected.as_deref() == Some(id.as_str());
                     let name = inst.name.clone();
 
-                    let resp = widgets::nav_item(
-                        ui,
-                        egui::Id::new(("nav", idx)),
-                        selected,
-                        |ui| {
-                            ui.horizontal(|ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(&name)
-                                            .size(theme::FS_BODY)
-                                            .strong()
-                                            .color(theme::TEXT_PRIMARY),
-                                    )
-                                    .truncate(),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                egui::RichText::new(inst.port.to_string())
-                                                    .size(theme::FS_SMALL)
-                                                    .color(theme::TEXT_MUTED),
-                                            ),
-                                        );
-                                    },
-                                );
-                            });
-                            ui.horizontal(|ui| {
-                                widgets::status_badge(ui, &state); // 色点 + 状态文字
-                                widgets::kind_text(ui, inst.kind); // 普通小字 MySQL / PostgreSQL
-                                if !version.is_empty() {
-                                    ui.add(
-                                        egui::Label::new(
-                                            egui::RichText::new(version)
-                                                .size(theme::FS_SMALL)
-                                                .color(theme::TEXT_MUTED),
-                                        ),
-                                    );
-                                }
-                            });
-                        },
-                    );
+                    let resp = widgets::nav_item(ui, egui::Id::new(("nav", idx)), selected, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new(&name)
+                                        .size(theme::FS_BODY)
+                                        .strong()
+                                        .color(theme::TEXT_PRIMARY),
+                                )
+                                .truncate(),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    ui.add(egui::Label::new(
+                                        egui::RichText::new(inst.port.to_string())
+                                            .size(theme::FS_SMALL)
+                                            .color(theme::TEXT_MUTED),
+                                    ));
+                                },
+                            );
+                        });
+                        ui.horizontal(|ui| {
+                            widgets::status_badge(ui, &state); // 色点 + 状态文字
+                            widgets::kind_text(ui, inst.kind); // 普通小字 MySQL / PostgreSQL
+                            if !version.is_empty() {
+                                ui.add(egui::Label::new(
+                                    egui::RichText::new(version)
+                                        .size(theme::FS_SMALL)
+                                        .color(theme::TEXT_MUTED),
+                                ));
+                            }
+                        });
+                    });
 
                     if name.chars().count() > 16 {
                         resp.clone().on_hover_text(&name);
@@ -124,9 +113,10 @@ impl DbConsoleApp {
                     ui.add_space(theme::XS);
                 }
 
-                let any_visible = self.views.values().any(|v| {
-                    matches(&v.config.name, v.config.port, v.config.kind.label())
-                });
+                let any_visible = self
+                    .views
+                    .values()
+                    .any(|v| matches(&v.config.name, v.config.port, v.config.kind.label()));
                 if !any_visible {
                     ui.add_space(theme::XL);
                     ui.vertical_centered(|ui| {
@@ -166,7 +156,10 @@ impl DbConsoleApp {
             self.selected = Some(id);
         }
         if let Some(id) = to_delete {
-            let _ = self.engine.cmd_tx.send(Command::RemoveInstance { id: id.clone() });
+            let _ = self
+                .engine
+                .cmd_tx
+                .send(Command::RemoveInstance { id: id.clone() });
             self.views.remove(&id);
             self.config_drafts.remove(&id);
             self.yaml_preview_cache = None;

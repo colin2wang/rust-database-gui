@@ -25,12 +25,9 @@ impl DbConsoleApp {
         let t = i18n::t();
         let Some(id) = self.selected.clone() else {
             widgets::section(ui, t.config_editor, |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(t.select_first)
-                            .color(theme::TEXT_MUTED),
-                    ),
-                );
+                ui.add(egui::Label::new(
+                    egui::RichText::new(t.select_first).color(theme::TEXT_MUTED),
+                ));
             });
             return;
         };
@@ -74,13 +71,11 @@ impl DbConsoleApp {
                 ui.add_space(theme::LG);
                 if draft.dirty {
                     ui.add_space(theme::SM);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(t.unsaved)
-                                .size(theme::FS_SMALL)
-                                .color(theme::WARN),
-                        ),
-                    );
+                    ui.add(egui::Label::new(
+                        egui::RichText::new(t.unsaved)
+                            .size(theme::FS_SMALL)
+                            .color(theme::WARN),
+                    ));
                 }
                 if ui.add(widgets::primary_button(t.save_config)).clicked() {
                     action = Some(ConfigAction::Save);
@@ -314,17 +309,11 @@ fn config_form(
                         draft.editing.port_is_custom = true;
                         draft.touch();
                     }
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(if port_used {
-                                t.port_used
-                            } else {
-                                t.port_free
-                            })
+                    ui.add(egui::Label::new(
+                        egui::RichText::new(if port_used { t.port_used } else { t.port_free })
                             .size(theme::FS_SMALL)
                             .color(if port_used { theme::DANGER } else { theme::OK }),
-                        ),
-                    );
+                    ));
                 });
                 ui.end_row();
 
@@ -392,14 +381,12 @@ fn card<R>(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> R
         .corner_radius(egui::CornerRadius::same(theme::RADIUS_CARD))
         .inner_margin(egui::Margin::symmetric(theme::MD as i8, theme::SM as i8))
         .show(ui, |ui| {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(title)
-                        .size(theme::FS_BODY)
-                        .strong()
-                        .color(theme::TEXT_PRIMARY),
-                ),
-            );
+            ui.add(egui::Label::new(
+                egui::RichText::new(title)
+                    .size(theme::FS_BODY)
+                    .strong()
+                    .color(theme::TEXT_PRIMARY),
+            ));
             ui.add_space(theme::SM);
             body(ui);
         });

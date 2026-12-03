@@ -180,18 +180,8 @@ fn render_v2(inst: &Instance) -> String {
     out.push_str("# version 由程序维护，请勿修改；各字段含义见其上方的注释。\n\n");
     out.push_str(&format!("version: {}\n\n", LATEST_VERSION));
     out.push_str("instance:\n");
-    out.push_str(&kv(
-        2,
-        "id",
-        &yml_scalar(&inst.id),
-        "实例唯一标识，勿改",
-    ));
-    out.push_str(&kv(
-        2,
-        "name",
-        &yml_scalar(&inst.name),
-        "实例显示名称",
-    ));
+    out.push_str(&kv(2, "id", &yml_scalar(&inst.id), "实例唯一标识，勿改"));
+    out.push_str(&kv(2, "name", &yml_scalar(&inst.name), "实例显示名称"));
     out.push_str(&kv(
         2,
         "kind",
@@ -210,12 +200,7 @@ fn render_v2(inst: &Instance) -> String {
     out.push('\n');
     out.push_str("  # ---------- 路径 ----------\n");
     out.push_str("  paths:\n");
-    out.push_str(&kv(
-        4,
-        "root",
-        &yml_scalar(&inst.root),
-        "数据库程序根目录",
-    ));
+    out.push_str(&kv(4, "root", &yml_scalar(&inst.root), "数据库程序根目录"));
     out.push_str(&kv(
         4,
         "data_dir",
@@ -338,8 +323,8 @@ pub fn load() -> Result<Vec<Instance>> {
     }
 
     // 迁移更旧版本的 %APPDATA% 下的 TOML 配置。
-    if let Some(legacy) = legacy_appdata_path() {
-        if legacy.is_file() {
+    match legacy_appdata_path() {
+        Some(legacy) if legacy.is_file() => {
             let text = fs::read_to_string(&legacy)
                 .with_context(|| format!("读取旧配置失败：{}", legacy.display()))?;
             let legacy: LegacyConfigFile = toml::from_str(&text)
@@ -347,6 +332,7 @@ pub fn load() -> Result<Vec<Instance>> {
             save(&legacy.instances)?;
             return Ok(legacy.instances);
         }
+        _ => {}
     }
 
     Ok(Vec::new())
@@ -392,8 +378,7 @@ pub fn instances_signature() -> Option<u64> {
 
 pub fn save(instances: &[Instance]) -> Result<()> {
     let dir = instances_dir()?;
-    fs::create_dir_all(&dir)
-        .with_context(|| format!("创建实例配置目录失败：{}", dir.display()))?;
+    fs::create_dir_all(&dir).with_context(|| format!("创建实例配置目录失败：{}", dir.display()))?;
 
     let base_path = base_config_path()?;
     let base = load_base_config();
@@ -467,8 +452,7 @@ fn write_text_atomic(path: &Path, text: String) -> Result<()> {
     if fs::rename(&tmp, path).is_err() {
         // Windows 上目标文件已存在时 rename 会失败，删除后再重试。
         let _ = fs::remove_file(path);
-        fs::rename(&tmp, path)
-            .with_context(|| format!("提交配置文件失败：{}", path.display()))?;
+        fs::rename(&tmp, path).with_context(|| format!("提交配置文件失败：{}", path.display()))?;
     }
     Ok(())
 }
@@ -521,7 +505,10 @@ mod tests {
     fn yml_preview_round_trips_instance() {
         let inst = sample();
         let yaml = instance_to_yaml(&inst).expect("serialize instance");
-        assert!(yaml.contains("version: 2"), "落盘格式应带版本信封：\n{yaml}");
+        assert!(
+            yaml.contains("version: 2"),
+            "落盘格式应带版本信封：\n{yaml}"
+        );
         assert!(yaml.contains("# "), "落盘格式应带注释：\n{yaml}");
         assert!(yaml.starts_with('#'), "文件头应有说明注释：\n{yaml}");
         let back = parse_instance(&yaml).expect("parse instance yaml");

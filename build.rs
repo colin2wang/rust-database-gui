@@ -6,9 +6,12 @@ fn main() {
     let tree = resvg::usvg::Tree::from_str(&svg, &resvg::usvg::Options::default())
         .expect("解析 assets/icon.svg 失败");
     let size = tree.size().to_int_size();
-    let mut pixmap =
-        tiny_skia::Pixmap::new(size.width(), size.height()).expect("创建图标画布失败");
-    resvg::render(&tree, tiny_skia::Transform::identity(), &mut pixmap.as_mut());
+    let mut pixmap = tiny_skia::Pixmap::new(size.width(), size.height()).expect("创建图标画布失败");
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::identity(),
+        &mut pixmap.as_mut(),
+    );
 
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("缺少 OUT_DIR"));
     pixmap
@@ -71,7 +74,7 @@ fn entry_bmp(tree: &resvg::usvg::Tree, target: u32) -> Vec<u8> {
     }
 
     // AND 掩码：1bpp 自底向上，行按 32bit 对齐；全 0 表示按 alpha 通道判定
-    let mask_row = ((w + 31) / 32) * 4;
+    let mask_row = w.div_ceil(32) * 4;
     let and = vec![0u8; mask_row * h];
 
     let mut out = Vec::with_capacity(40 + xor.len() + and.len());
@@ -85,7 +88,8 @@ fn entry_bmp(tree: &resvg::usvg::Tree, target: u32) -> Vec<u8> {
 fn build_ico(sizes: &[u32], entries: &[Vec<u8>]) -> Vec<u8> {
     let n = sizes.len();
     let mut data_offset = (6 + 16 * n) as u32;
-    let mut ico = Vec::with_capacity(data_offset as usize + entries.iter().map(|e| e.len()).sum::<usize>());
+    let mut ico =
+        Vec::with_capacity(data_offset as usize + entries.iter().map(|e| e.len()).sum::<usize>());
     ico.extend_from_slice(&0u16.to_le_bytes()); // reserved
     ico.extend_from_slice(&1u16.to_le_bytes()); // type: icon
     ico.extend_from_slice(&(n as u16).to_le_bytes());
